@@ -9,6 +9,287 @@
 #include <string>
 #include <thread>
 
+// =====================================================================
+//  Visual theme + small drawing toolkit (file-local)
+// =====================================================================
+namespace {
+
+    // ---- palette -------------------------------------------------------
+    constexpr Color COL_BG_TOP{8, 18, 32, 255};
+    constexpr Color COL_BG_BOT{3, 8, 16, 255};
+    constexpr Color COL_PANEL{15, 29, 45, 238};
+    constexpr Color COL_PANEL_EDGE{44, 80, 110, 255};
+    constexpr Color COL_ACCENT{64, 200, 255, 255};
+    constexpr Color COL_TEXT{232, 240, 248, 255};
+    constexpr Color COL_TEXT_DIM{125, 148, 170, 255};
+    constexpr Color COL_GOOD{70, 220, 130, 255};
+    constexpr Color COL_BAD{240, 80, 80, 255};
+    constexpr Color COL_WARN{255, 190, 70, 255};
+    constexpr Color COL_WATER_A{15, 38, 62, 255};
+    constexpr Color COL_WATER_B{13, 33, 55, 255};
+    constexpr Color COL_GRID{38, 76, 108, 255};
+    constexpr Color COL_INPUT{8, 16, 28, 255};
+
+    // ---- font ----------------------------------------------------------
+    // If one of these files exists it is used, otherwise raylib's default font.
+    // Drop any .ttf (e.g. Rajdhani, Orbitron, Exo 2) at one of these paths.
+    Font g_font{};
+    bool g_fontLoaded = false;
+
+    Font uiFont() { 
+        return g_fontLoaded ? g_font : GetFontDefault(); 
+    }
+    float spacingFor(float size) { 
+        return g_fontLoaded ? size * 0.04f : size / 10.0f; 
+    }
+
+    float textW(const char* t, float size) {
+        return MeasureTextEx(uiFont(), t, size, spacingFor(size)).x;
+    }
+    void drawT(const char* t, float x, float y, float size, Color c) {
+        DrawTextEx(uiFont(), t, Vector2{x, y}, size, spacingFor(size), c);
+    }
+    void drawTC(const char* t, float cx, float y, float size, Color c) {
+        drawT(t, cx - textW(t, size) / 2.0f, y, size, c);
+    }
+    void drawTR(const char* t, float rightX, float y, float size, Color c) {
+        drawT(t, rightX - textW(t, size), y, size, c);
+    }
+
+    // Letter-spaced text (titles).
+    float trackedWidth(const char* t, float size, float tracking) {
+        float w = 0;
+        for (const char* p = t; *p; ++p) {
+            char s[2] = {*p, 0};
+            w += textW(s, size) + tracking;
+        }
+        return w - tracking;
+    }
+    void drawTrackedC(const char* t, float cx, float y, float size, float tracking, Color c) {
+        float x = cx - trackedWidth(t, size, tracking) / 2.0f;
+        for (const char* p = t; *p; ++p) {
+            char s[2] = {*p, 0};
+            drawT(s, x, y, size, c);
+            x += textW(s, size) + tracking;
+        }
+    }
+    void drawTitleText(const char* t, float cx, float y, float size, float tracking, Color c) {
+        drawTrackedC(t, cx + 0, y + 5, size, tracking, Color{0, 0, 0, 110});          // drop shadow
+        drawTrackedC(t, cx + 0, y + 0, size, tracking, c);
+    }
+
+    // ---- shapes --------------------------------------------------------
+    float roundnessFor(Rectangle r, float radius) {
+        return std::clamp(2.0f * radius / std::max(1.0f, std::min(r.width, r.height)), 0.0f, 1.0f);
+    }
+    void fillRounded(Rectangle r, float radius, Color c) {
+        DrawRectangleRounded(r, roundnessFor(r, radius), 10, c);
+    }
+    void strokeRounded(Rectangle r, float radius, float thick, Color c) {
+        DrawRectangleRoundedLinesEx(r, roundnessFor(r, radius), 10, thick, c);
+    }
+    Color mixColor(Color a, Color b, float t) {
+        auto m = [&](unsigned char x, unsigned char y) {
+            return static_cast<unsigned char>(x + (y - x) * t);
+        };
+        return Color{m(a.r, b.r), m(a.g, b.g), m(a.b, b.b), m(a.a, b.a)};
+    }
+    void tri(Vector2 a, Vector2 b, Vector2 c, Color col) {
+        // raylib needs counter-clockwise winding (y-down screen space)
+        float cr = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+        if (cr > 0) std::swap(b, c);
+        DrawTriangle(a, b, c, col);
+    }
+
+    void drawPanel(Rectangle r, float radius = 14.0f, Color fill = COL_PANEL, Color edge = COL_PANEL_EDGE) {
+        fillRounded(Rectangle{r.x, r.y + 6, r.width, r.height}, radius, Color{0, 0, 0, 90}); // shadow
+        fillRounded(r, radius, fill);
+        strokeRounded(r, radius, 1.5f, edge);
+    }
+
+    void drawSpinner(Vector2 c, float r, float t, Color col) {
+        DrawRing(c, r - 4.0f, r, 0, 360, 48, Fade(col, 0.18f));
+        float a = std::fmod(t * 300.0f, 360.0f);
+        DrawRing(c, r - 4.0f, r, a, a + 100.0f, 24, col);
+    }
+
+    void drawGear(Vector2 c, float r, Color col) {
+        // 8 teeth
+        for (int i = 0; i < 8; ++i) {
+            const float w = r * 0.5f, h = r * 0.5f;
+            DrawRectanglePro(Rectangle{c.x, c.y, w, h}, Vector2{w / 2.0f, r * 1.15f}, i * 45.0f, col);
+        }
+        DrawRing(c, r * 0.38f, r * 0.85f, 0, 360, 24, col);
+    }
+
+    // Simple warship silhouette, bow facing right. (x, waterY) = stern at waterline.
+    void drawWarship(float x, float waterY, float s, Color col) {
+        auto R = [&](float rx, float ry, float rw, float rh) {
+            DrawRectangleRec(Rectangle{x + rx * s, waterY + ry * s, rw * s, rh * s}, col);
+        };
+        auto P = [&](float px, float py) { return Vector2{x + px * s, waterY + py * s}; };
+        // hull
+        tri(P(0, -16), P(185, -16), P(165, 10), col);
+        tri(P(0, -16), P(165, 10), P(14, 10), col);
+        tri(P(185, -16), P(222, -30), P(165, 10), col);
+        // superstructure
+        R(70, -36, 56, 20);
+        R(88, -54, 24, 18);
+        R(128, -46, 14, 30);
+        R(98, -82, 3, 28);
+        // turrets + barrels
+        R(26, -25, 24, 9);
+        R(150, -25, 24, 9);
+        R(172, -22, 26, 3);
+        R(2, -22, 26, 3);
+    }
+
+    // Aircraft carrier silhouette, bow facing right. (x, waterY) = stern at waterline.
+    void drawCarrier(float x, float waterY, float s, Color col) {
+        auto R = [&](float rx, float ry, float rw, float rh) {
+            DrawRectangleRec(Rectangle{x + rx * s, waterY + ry * s, rw * s, rh * s}, col);
+        };
+        auto P = [&](float px, float py) { return Vector2{x + px * s, waterY + py * s}; };
+        // lower hull + clean tapered bow wedge
+        tri(P(12, -16), P(235, -16), P(215, 10), col);
+        tri(P(12, -16), P(215, 10), P(24, 10), col);
+        tri(P(235, -16), P(272, -24), P(215, 10), col);
+        // continuous flight deck
+        R(0, -24, 272, 8);
+        // control island + radar mast
+        R(145, -44, 34, 20);
+        R(152, -56, 18, 12);
+        R(160, -76, 3, 20);
+        R(154, -70, 15, 2);
+    }
+
+    // Submarine silhouette, bow facing right. (x, waterY) = stern at waterline.
+    void drawSubmarine(float x, float waterY, float s, Color col) {
+        auto R = [&](float rx, float ry, float rw, float rh) {
+            DrawRectangleRec(Rectangle{x + rx * s, waterY + ry * s, rw * s, rh * s}, col);
+        };
+        auto P = [&](float px, float py) { return Vector2{x + px * s, waterY + py * s}; };
+        // streamlined hull + rounded bow/stern
+        R(14, -13, 122, 23);
+        DrawCircleV(P(14, 0), 13.0f * s, col);
+        DrawCircleV(P(136, -1), 12.0f * s, col);
+        // tail fin
+        tri(P(4, -12), P(16, -24), P(22, -12), col);
+        // conning tower (sail) + diving plane + periscopes
+        R(66, -34, 28, 21);
+        R(63, -26, 34, 3);
+        R(78, -48, 2, 14);
+        R(84, -44, 2, 10);
+    }
+
+    /**
+     * @brief Custom rendering function for ocean art with 3 different types of ships subject to a bobbing effect in the waves
+     * 
+     * @param t follows in-game time to draw each frame
+     * @param W Virtual width
+     * @param H Virtual height
+     * @param ship Boolean to choose if the game needs to render the ships on the background 
+     * @param title Boolean to choose if we are NOT IN the main title screen (true -> in Main Title, false -> else)
+     */
+    void drawOcean(float t, int W, int H, bool ship, bool calm) {
+        DrawRectangleGradientV(0, 0, W, H, COL_BG_TOP, COL_BG_BOT);
+
+        // Aligned directly with the decorative diamond under the title (y = 279)
+        const Vector2 radarCenter{W * 0.5f, 279.0f};
+
+        // soft glow aligned with radar center
+        for (int i = 0; i < 6; ++i)
+            DrawCircleV(radarCenter, 470.0f - i * 70.0f, Fade(COL_ACCENT, 0.012f));
+
+        const float seaY = H * 0.62f;
+
+        // Draw radar
+        if (!calm) {
+            // radar rings + sweep
+            for (int i = 1; i <= 3; ++i)
+                DrawRing(radarCenter, 150.0f * i - 1.0f, 150.0f * i, 0, 360, 96, Fade(COL_ACCENT, 0.05f));
+            
+            float a = t * 0.7f;
+            float leadDeg = a * DEG2RAD;
+            auto radarEnd = Vector2{radarCenter.x + std::cos(a) * 450.0f, radarCenter.y + std::sin(a) * 450.0f};
+
+            DrawCircleSector(radarCenter, 450.f, leadDeg - 20.0f, leadDeg, 24, Fade(COL_ACCENT, 0.035f));
+            DrawLineEx(radarCenter, radarEnd, 4.5f, Fade(COL_ACCENT, 0.11f));
+        }
+
+        if (ship) {
+            const float speed = 52.0f;
+            const float loopW = static_cast<float>(W)+ 1750.0f;
+            auto wrapX = [&](float offset) { return std::fmod(t * speed + offset, loopW); };
+
+            // Unequal spacing across the horizon:
+            // 1. Submarine (far ahead)
+            float bobSub = std::sin(t * 2.1f + 1.2f) * 2.2f;
+            drawSubmarine(wrapX(1210.0f), seaY + 7.0f + bobSub, 0.90f, Color{22, 42, 60, 255});
+
+            // 2. Battleship (mid-pack)
+            float bobShip = std::sin(t * 1.6f) * 3.0f;
+            drawWarship(wrapX(520.0f), seaY + 6.0f + bobShip, 0.95f, Color{26, 48, 68, 255});
+
+            // 3. Aircraft Carrier (trailing behind with a wider gap)
+            float bobCar = std::sin(t * 1.3f + 2.4f) * 2.5f;
+            drawCarrier(wrapX(0.0f), seaY + 6.0f + bobCar, 0.92f, Color{20, 39, 56, 255});
+        }
+
+        // sea body (also hides the ship's keel)
+        DrawRectangleGradientV(0, static_cast<int>(seaY), W, H - static_cast<int>(seaY), Color{14, 52, 84, 235}, Color{4, 12, 24, 255});
+
+        // number of waves 
+        const int layers = (calm ? 2 : 4);
+        for (int l = 0; l < layers; l++) {
+            float baseY = seaY + l * 52.0f;
+            float amp = 5.0f + l * 3.0f;
+            float sp = 0.9f + l * 0.35f;
+
+            Vector2 prev{0, baseY};
+            for (int x = 0; x <= W; x += 12) {
+                float y = baseY + std::sin(x * 0.012f + t * sp + l * 1.7f) * amp + std::sin(x * 0.027f - t * 0.8f) * amp * 0.4f;
+                Vector2 cur{static_cast<float>(x), y};
+                if (x > 0) {
+                    DrawLineEx(prev, cur, 2.0f, Fade(COL_ACCENT, 0.06f + 0.03f * l));
+                }
+
+                prev = cur;
+            }
+        }
+    }
+
+    void drawInputBox(Rectangle b, const std::string& text, bool active, const char* placeholder) {
+        const float fs = 20.0f;
+        const float ty = b.y + (b.height - fs) / 2.0f;
+        float thick = (active ? 2.0f : 1.5f);
+        Color col = (active ? COL_ACCENT : COL_PANEL_EDGE);
+
+        fillRounded(b, 8, COL_INPUT);
+        strokeRounded(b, 8, thick, col);
+        if (text.empty() && placeholder) drawT(placeholder, b.x + 14, ty, fs, Fade(COL_TEXT_DIM, 0.6f));
+        else drawT(text.c_str(), b.x + 14, ty, fs, COL_TEXT);
+
+        if (active && std::fmod(GetTime(), 1.0) < 0.55) {
+            float cx = b.x + 14 + (text.empty() ? 0.0f : textW(text.c_str(), fs)) + 3.0f;
+            auto rec = Rectangle{cx, b.y + 9, 2, b.height - 18};
+            DrawRectangleRec(rec, COL_ACCENT);
+        }
+    }
+
+    // Mouse -> board cell, with correct handling of negative offsets.
+    bool cellAt(Vector2 m, int ox, int oy, int cell, int size, int& cx, int& cy) {
+        int x = static_cast<int>(std::floor((m.x - ox) / cell));
+        int y = static_cast<int>(std::floor((m.y - oy) / cell));
+        if (x < 0 || y < 0 || x >= cell || y >= cell) return false;
+        else {
+            cx = x;
+            cy = y;
+            return true;
+        }
+    }
+} // namespace
+
 GraphicalView::GraphicalView() = default;
 
 void GraphicalView::init() {
@@ -26,8 +307,6 @@ bool GraphicalView::shouldClose() const {
 }
 
 void GraphicalView::close() {
-    std::this_thread::sleep_for(std::chrono::milliseconds(1500));
-
     UnloadRenderTexture(m_target);
     CloseWindow();
 }
@@ -169,7 +448,7 @@ void GraphicalView::renderSettingsModal(const ClientState& state) {
     bool hovClose = CheckCollisionPointRec(mouse, btnClose);
     drawButton(btnClose, "Close", hovClose);
 
-    if ((hovClose && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) || IsKeyPressed(KEY_ESCAPE)) {
+    if ((hovClose && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))) {
         playClickQuit();
         m_showSettingsModal = false;
         m_draggingMusic = false;
@@ -223,7 +502,6 @@ void GraphicalView::renderExitConfirmModal() {
     }
 }
 
-
 void GraphicalView::renderRulesModal() {
     DrawRectangle(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT, Color{0, 0, 0, 190});
     Rectangle r{150, 60, 900, 580};
@@ -255,9 +533,6 @@ void GraphicalView::renderRulesModal() {
         m_showRulesModal = false;
     }
 }
-
-
-
 
 void GraphicalView::renderDifficultyModal() {
     Vector2 mouse = getVirtualMousePosition();
@@ -466,7 +741,6 @@ void GraphicalView::renderTitleScreen(const ClientState& state) {
 
     Rectangle cogBounds{40.0f, static_cast<float>(VIRTUAL_HEIGHT - 65), 140.0f, 32.0f};
     bool cogHover = CheckCollisionPointRec(mouse, cogBounds);
-    drawSettingsTriggerButton(40.0f, VIRTUAL_HEIGHT - 65.0f);
 
     DrawText("[F / F11: Fullscreen]", 40, VIRTUAL_HEIGHT - 32, 16, DARKGRAY);
     const char* version = "Version 1.0";
@@ -524,7 +798,6 @@ void GraphicalView::renderMainMenu(const ClientState& state) {
     bool hovExit = !m_showSettingsModal && !m_showDifficultyModal && !m_showRulesModal && CheckCollisionPointRec(mouse, btnExit);
     drawButton(btnExit, "Exit Game", hovExit);
     if (hovExit && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-        playClickQuit();
         if (m_owner) m_owner->requestExit();
     }
 
@@ -605,6 +878,8 @@ void GraphicalView::renderLobbySetup(const ClientState& state) {
         playClickMenu();
         m_owner->resetToMenu();
     }
+
+    drawSettingsTriggerButton(40.0f, VIRTUAL_HEIGHT - 65.0f);
 }
 
 void GraphicalView::renderLobbyWait(const ClientState& state) {
@@ -683,6 +958,8 @@ void GraphicalView::renderPlacement(const ClientState& state) {
         DrawText(msg, (VIRTUAL_WIDTH - MeasureText(msg, 22)) / 2, VIRTUAL_HEIGHT / 2 - 11, 22, YELLOW);
         return;
     }
+
+    drawSettingsTriggerButton(40.0f, VIRTUAL_HEIGHT - 65.0f);
 
     if (IsKeyPressed(KEY_R))
         m_placementOrientation = (m_placementOrientation == Orientation::Horizontal)
@@ -794,8 +1071,7 @@ void GraphicalView::handleBoardClicks(int ex, int ey) {
                 
                 if (m_abilityMode == AbilityMode::None) {
                     if (m_owner) m_owner->sendShot(x, y);
-                    AudioManager::instance().playSFX(SoundEffect::FireSalvo);
-                } 
+                }
                 // Toggle for sonar mode: allows user to deselect ability to avoid misfire
                 else if (m_abilityMode == AbilityMode::Sonar) {
                     if (m_owner) 
@@ -836,6 +1112,8 @@ void GraphicalView::renderGame(const ClientState& state) {
 
     DrawText("YOUR FLEET", hgx + 110, gy - 30, 20, RAYWHITE);
     DrawText("RADAR / ENEMY FLEET", egx + 70, gy - 30, 20, RAYWHITE);
+
+    drawSettingsTriggerButton(40.0f, VIRTUAL_HEIGHT - 65.0f);
 
     drawGrid(hgx, gy, state.yourBoard, false, false);
     drawGrid(egx, gy, state.enemyBoard, true, true);
