@@ -256,6 +256,7 @@ class GraphicalView : public IView {
     static constexpr int VIRTUAL_WIDTH = 1200; ///< Base virtual width for UI scaling.
     static constexpr int VIRTUAL_HEIGHT = 700; ///< Base virtual height for UI scaling.
     static constexpr int CELL_SIZE = 35; ///< Cell size used in board rendering.
+    static constexpr int SUPERSAMPLE = 2; ///< Render-target oversampling factor (anti-aliasing).
     RenderTexture2D m_target{}; ///< Render target used for resolution scaling.
 
     int m_windowedWidth{VIRTUAL_WIDTH}; ///< Current window width in windowed mode.

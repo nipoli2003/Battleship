@@ -39,8 +39,8 @@ struct ClientState {
     std::optional<Protocol::GameOver> gameOver; ///< Final match result, if the game is over.
 
     // --- Settings ---
-    int musicVolume = 70; ///< Music volume on a 0-100 scale.
-    int sfxVolume = 80; ///< Sound effect volume on a 0-100 scale.
+    int musicVolume = 50; ///< Music volume on a 0-100 scale.
+    int sfxVolume = 50; ///< Sound effect volume on a 0-100 scale.
 
     std::vector<int> abilityCharges;
     int localPlayerIdx{-1};   // set when LobbyJoined arrives

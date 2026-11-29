@@ -298,7 +298,9 @@ void GraphicalView::init() {
     InitWindow(m_windowedWidth, m_windowedHeight, "Battleship - Naval Combat");
     SetWindowMinSize(960, 540);
     SetTargetFPS(60);
-    m_target = LoadRenderTexture(VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
+
+    // Supersampled render target: everything is drawn at 2x and filtered down.
+    m_target = LoadRenderTexture(VIRTUAL_WIDTH * SUPERSAMPLE, VIRTUAL_HEIGHT * SUPERSAMPLE);
     SetTextureFilter(m_target.texture, TEXTURE_FILTER_BILINEAR);
 }
 
@@ -392,9 +394,9 @@ void GraphicalView::handleTextInput(std::string& field, int maxLen) {
 
 std::optional<int> GraphicalView::drawSlider(Rectangle bounds, const char* label, int currentValue, bool& isDragging) {
     Vector2 mouse = getVirtualMousePosition();
-    const float knobRadius = bounds.height * 0.75f;
-    
-    Rectangle hitArea{bounds.x - knobRadius, bounds.y - 5.0f, bounds.width + 2.0f * knobRadius, bounds.height + 10.0f};
+    const float knobRadius = bounds.height * 0.95f;
+
+    Rectangle hitArea{bounds.x - knobRadius, bounds.y - 8.0f, bounds.width + 2.0f * knobRadius, bounds.height + 16.0f};
     if (CheckCollisionPointRec(mouse, hitArea) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
         isDragging = true;
 
@@ -408,25 +410,25 @@ std::optional<int> GraphicalView::drawSlider(Rectangle bounds, const char* label
         }
     }
 
-    DrawText(label, bounds.x, bounds.y - 22, 18, RAYWHITE);
-    std::string valStr = std::to_string(currentValue) + "%";
-    DrawText(valStr.c_str(), bounds.x + bounds.width - MeasureText(valStr.c_str(), 18), bounds.y - 22, 18, SKYBLUE);
+    drawT(label, bounds.x, bounds.y - 30, 18, COL_TEXT);
+    std::string valStr = std::to_string(displayValue) + "%";
+    drawTR(valStr.c_str(), bounds.x + bounds.width, bounds.y - 30, 18, COL_ACCENT);
 
-    Rectangle track = bounds;
-    DrawRectangleRounded(track, 0.4f, 4, Color{30, 45, 60, 255});
-    DrawRectangleRoundedLines(track, 0.4f, 4, DARKGRAY);
+    fillRounded(bounds, bounds.height / 2.0f, COL_INPUT);
+    strokeRounded(bounds, bounds.height / 2.0f, 1.0f, COL_PANEL_EDGE);
 
-    float fillWidth = (static_cast<float>(currentValue) / 100.0f) * bounds.width;
-    Rectangle filledTrack{bounds.x, bounds.y, fillWidth, bounds.height};
-    DrawRectangleRounded(filledTrack, 0.4f, 4, SKYBLUE);
+    float fillWidth = (static_cast<float>(displayValue) / 100.0f) * bounds.width;
+    if (fillWidth > 1.0f)
+        fillRounded(Rectangle{bounds.x, bounds.y, std::max(fillWidth, bounds.height), bounds.height},
+                    bounds.height / 2.0f, COL_ACCENT);
 
-    Vector2 knobCenter{bounds.x + fillWidth, bounds.y + bounds.height / 2.0f};
-    bool knobHovered = CheckCollisionPointCircle(mouse, knobCenter, knobRadius);
+    Vector2 knob{bounds.x + fillWidth, bounds.y + bounds.height / 2.0f};
+    bool hot = isDragging || CheckCollisionPointCircle(mouse, knob, knobRadius);
+    if (hot) DrawCircleV(knob, knobRadius + 6.0f, Fade(COL_ACCENT, 0.22f));
+    DrawCircleV(knob, knobRadius, hot ? WHITE : Color{214, 226, 238, 255});
+    DrawCircleV(knob, knobRadius * 0.42f, COL_ACCENT);
 
-    DrawCircleV(knobCenter, knobRadius, (isDragging || knobHovered) ? WHITE : LIGHTGRAY);
-    DrawCircleLines(knobCenter.x, knobCenter.y, knobRadius, DARKBLUE);
-
-    if(displayValue != currentValue)
+    if (displayValue != currentValue)
         return displayValue;
     return std::nullopt;
 }
@@ -436,9 +438,10 @@ void GraphicalView::drawSettingsTriggerButton(float x, float y) {
     Rectangle cogBounds{x, y, 130.0f, 30.0f};
     bool hovered = CheckCollisionPointRec(mouse, cogBounds);
 
-    DrawCircle(cogBounds.x + 12.0f, cogBounds.y + 15.0f, 9.0f, hovered ? SKYBLUE : LIGHTGRAY);
-    DrawCircle(cogBounds.x + 12.0f, cogBounds.y + 15.0f, 4.0f, Color{15, 25, 35, 255});
-    DrawText("Settings", cogBounds.x + 28.0f, cogBounds.y + 6.0f, 18, hovered ? SKYBLUE : LIGHTGRAY);
+    if (hovered) fillRounded(cogBounds, 15, Fade(COL_ACCENT, 0.12f));
+    Color c = hovered ? COL_ACCENT : COL_TEXT_DIM;
+    drawGear(Vector2{cogBounds.x + 16.0f, cogBounds.y + 15.0f}, 8.0f, c);
+    drawT("Settings", cogBounds.x + 36.0f, cogBounds.y + 5.0f, 18, c);
 
     if (hovered && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         playClick();
@@ -449,38 +452,31 @@ void GraphicalView::drawSettingsTriggerButton(float x, float y) {
 void GraphicalView::renderSettingsModal(const ClientState& state) {
     Vector2 mouse = getVirtualMousePosition();
 
-    DrawRectangle(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT, Color{0, 0, 0, 190});
+    DrawRectangle(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT, Color{2, 6, 12, 200});
 
-    float modalW = 460.0f;
-    float modalH = 340.0f;
+    float modalW = 460.0f, modalH = 340.0f;
     float modalX = (VIRTUAL_WIDTH - modalW) / 2.0f;
     float modalY = (VIRTUAL_HEIGHT - modalH) / 2.0f;
-    Rectangle modalRec{modalX, modalY, modalW, modalH};
+    drawPanel(Rectangle{modalX, modalY, modalW, modalH}, 16, Color{15, 28, 43, 255}, COL_ACCENT);
 
-    DrawRectangleRec(modalRec, Color{20, 32, 45, 255});
-    DrawRectangleLinesEx(modalRec, 2, SKYBLUE);
+    drawTC("AUDIO & SETTINGS", VIRTUAL_WIDTH / 2.0f, modalY + 24.0f, 26, COL_TEXT);
+    DrawRectangleRec(Rectangle{modalX + 40, modalY + 64, modalW - 80, 1}, Fade(COL_ACCENT, 0.35f));
 
-    const char* header = "AUDIO & SETTINGS";
-    int headerSize = 24;
-    DrawText(header, modalX + (modalW - MeasureText(header, headerSize)) / 2.0f, modalY + 25.0f, headerSize, RAYWHITE);
-
-
-
-    Rectangle musicSliderRec{modalX + 40.0f, modalY + 105.0f, modalW - 80.0f, 12.0f};
+    Rectangle musicSliderRec{modalX + 40.0f, modalY + 120.0f, modalW - 80.0f, 12.0f};
     if (auto newVol = drawSlider(musicSliderRec, "Music Volume", state.musicVolume, m_draggingMusic)) {
-        if(m_owner) m_owner->setMusicVolume(*newVol);
+        if (m_owner) m_owner->setMusicVolume(*newVol);
     }
 
-    Rectangle sfxSliderRec{modalX + 40.0f, modalY + 175.0f, modalW - 80.0f, 12.0f};
+    Rectangle sfxSliderRec{modalX + 40.0f, modalY + 190.0f, modalW - 80.0f, 12.0f};
     if (auto newVol = drawSlider(sfxSliderRec, "SFX Volume", state.sfxVolume, m_draggingSFX)) {
-        if(m_owner) m_owner->setSFXVolume(*newVol);
+        if (m_owner) m_owner->setSFXVolume(*newVol);
     }
 
-    Rectangle btnClose{modalX + (modalW - 160.0f) / 2.0f, modalY + modalH - 65.0f, 160.0f, 40.0f};
+    Rectangle btnClose{modalX + (modalW - 160.0f) / 2.0f, modalY + modalH - 66.0f, 160.0f, 42.0f};
     bool hovClose = CheckCollisionPointRec(mouse, btnClose);
-    drawButton(btnClose, "Close", hovClose);
+    drawButton(btnClose, "Close", hovClose, ButtonStyle::Primary);
 
-    if ((hovClose && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))) {
+    if ((hovClose && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) || IsKeyPressed(KEY_ESCAPE)) {
         playClickQuit();
         m_showSettingsModal = false;
         m_draggingMusic = false;
@@ -491,22 +487,17 @@ void GraphicalView::renderSettingsModal(const ClientState& state) {
 void GraphicalView::renderExitConfirmModal() {
     Vector2 mouse = getVirtualMousePosition();
 
-    DrawRectangle(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT, Color{0, 0, 0, 190});
+    DrawRectangle(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT, Color{2, 6, 12, 200});
 
-    float modalW = 460.0f;
-    float modalH = 200.0f;
+    float modalW = 480.0f, modalH = 210.0f;
     float modalX = (VIRTUAL_WIDTH - modalW) / 2.0f;
     float modalY = (VIRTUAL_HEIGHT - modalH) / 2.0f;
-    Rectangle modalRec{modalX, modalY, modalW, modalH};
+    drawPanel(Rectangle{modalX, modalY, modalW, modalH}, 16, Color{15, 28, 43, 255}, COL_BAD);
 
-    DrawRectangleRec(modalRec, Color{20, 32, 45, 255});
-    DrawRectangleLinesEx(modalRec, 2, SKYBLUE);
+    drawTC("Abandon the battle?", VIRTUAL_WIDTH / 2.0f, modalY + 34.0f, 26, COL_TEXT);
+    drawTC("You will return to the main menu.", VIRTUAL_WIDTH / 2.0f, modalY + 74.0f, 18, COL_TEXT_DIM);
 
-    const char* question = "Are you sure you want to quit?";
-    int questionSize = 24;
-    DrawText(question, modalX + (modalW - MeasureText(question, questionSize)) / 2.0f, modalY + 40.0f, questionSize, RAYWHITE);
-
-    float btnW = 140.0f, btnH = 40.0f, gap = 30.0f;
+    float btnW = 150.0f, btnH = 42.0f, gap = 24.0f;
     float btnY = modalY + modalH - 70.0f;
     Rectangle btnYes{modalX + modalW / 2.0f - btnW - gap / 2.0f, btnY, btnW, btnH};
     Rectangle btnNo{modalX + modalW / 2.0f + gap / 2.0f, btnY, btnW, btnH};
@@ -514,15 +505,8 @@ void GraphicalView::renderExitConfirmModal() {
     bool hovYes = CheckCollisionPointRec(mouse, btnYes);
     bool hovNo = CheckCollisionPointRec(mouse, btnNo);
 
-    // Yes: red
-    DrawRectangleRec(btnYes, hovYes ? Color{200, 50, 50, 255} : Color{150, 30, 30, 255});
-    DrawRectangleLinesEx(btnYes, 2, RED);
-    DrawText("Yes", btnYes.x + (btnW - MeasureText("Yes", 20)) / 2.0f, btnYes.y + (btnH - 20) / 2.0f, 20, RAYWHITE);
-
-    // No: white
-    DrawRectangleRec(btnNo, hovNo ? WHITE : RAYWHITE);
-    DrawRectangleLinesEx(btnNo, 2, LIGHTGRAY);
-    DrawText("No", btnNo.x + (btnW - MeasureText("No", 20)) / 2.0f, btnNo.y + (btnH - 20) / 2.0f, 20, BLACK);
+    drawButton(btnYes, "Quit", hovYes, ButtonStyle::Danger);
+    drawButton(btnNo, "Keep Fighting", hovNo, ButtonStyle::Secondary);
 
     if (hovYes && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         playClick();
@@ -630,17 +614,13 @@ bool GraphicalView::abilityAvailable(const ClientState& state, Protocol::Ability
     if (state.abilityCharges[idx] <= 0) return false;
 
     // Check if the required ship is still alive on the board
-    ShipType requiredShip;
     CellState requiredCell;
     
     if (t == Protocol::AbilityType::Sonar) {
-        requiredShip = ShipType::Destroyer;
         requiredCell = CellState::Destroyer;
     } else if (t == Protocol::AbilityType::Torpedo) {
-        requiredShip = ShipType::Submarine;
         requiredCell = CellState::Submarine;
     } else if (t == Protocol::AbilityType::BombingRun) {
-        requiredShip = ShipType::Carrier;
         requiredCell = CellState::Carrier;
     } else {
         return true;
@@ -671,46 +651,40 @@ void GraphicalView::render(const ClientState& state) {
         m_showDifficultyModal = false;
 
     BeginTextureMode(m_target);
-    ClearBackground(Color{15, 25, 35, 255});
+    Camera2D cam{};
+    cam.zoom = static_cast<float>(SUPERSAMPLE);
+    BeginMode2D(cam);
+
+    ClearBackground(COL_BG_BOT);
+    drawOcean(static_cast<float>(GetTime()), VIRTUAL_WIDTH, VIRTUAL_HEIGHT,
+              state.scene == AppScene::TitleScreen, state.scene == AppScene::InGame);
 
     switch (state.scene) {
-    case AppScene::TitleScreen:
-        renderTitleScreen(state);
-        break;
-    case AppScene::MainMenu:
-        renderMainMenu(state);
-        break;
-    case AppScene::OnlineLobbyWait: {
-        if (state.lobbySubState == LobbySubState::Setup)
-            renderLobbySetup(state);
-        else
-            renderLobbyWait(state);
-        break;
-    }
-    case AppScene::InGame: {
-        const auto s = state.serverState;
-        if (s == Protocol::UserState::Victory || s == Protocol::UserState::Defeat)
-            renderGameOver(state);
-        else if (s == Protocol::UserState::None || s == Protocol::UserState::PlacementPhase)
-            renderPlacement(state);
-        else
-            renderGame(state);
-        break;
-    }
+        case AppScene::TitleScreen:
+            renderTitleScreen(state);
+            break;
+        case AppScene::MainMenu:
+            renderMainMenu(state);
+            break;
+        case AppScene::OnlineLobbyWait: {
+            if (state.lobbySubState == LobbySubState::Setup) renderLobbySetup(state);
+            else renderLobbyWait(state);
+            break;
+        }
+        case AppScene::InGame: {
+            const auto s = state.serverState;
+            if (s == Protocol::UserState::Victory || s == Protocol::UserState::Defeat) renderGameOver(state);
+            else if (s == Protocol::UserState::None || s == Protocol::UserState::PlacementPhase) renderPlacement(state);
+            else renderGame(state);
+            break;
+        }
     }
 
-    if (m_showSettingsModal) {
-        renderSettingsModal(state);
-    }
+    if (m_showSettingsModal) renderSettingsModal(state);
+    if (m_showExitConfirm) renderExitConfirmModal();
+    if (m_showDifficultyModal) renderDifficultyModal();
 
-    if (m_showExitConfirm) {
-        renderExitConfirmModal();
-    }
-
-    if (m_showDifficultyModal) {
-        renderDifficultyModal();
-    }
-
+    EndMode2D();
     EndTextureMode();
 
     BeginDrawing();
@@ -1428,3 +1402,19 @@ void GraphicalView::renderGameOver(const ClientState& state) {
 }
 
 
+// functions left to improve:
+// renderDifficultyModal
+// renderRulesModal
+
+// renderTitleScreen
+// renderMainMenu
+// renderLobbySetup
+// renderLobbyWait
+
+// randomizeLocalFleet
+// drawLocalBoard
+// renderPlacement
+// drawGrid
+// handleBoardClicks
+// renderGame
+// renderGameOver
