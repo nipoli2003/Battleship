@@ -307,6 +307,12 @@ bool GraphicalView::shouldClose() const {
 }
 
 void GraphicalView::close() {
+    // if present, unload font
+    if (g_fontLoaded) {
+        UnloadFont(g_font);
+        g_fontLoaded = false;
+    }
+
     UnloadRenderTexture(m_target);
     CloseWindow();
 }
@@ -341,12 +347,38 @@ Vector2 GraphicalView::getVirtualMousePosition() const {
         std::clamp((raw.y - oy) / scale, 0.f, (float)VIRTUAL_HEIGHT)};
 }
 
-void GraphicalView::drawButton(Rectangle b, const char* text, bool hovered) {
-    DrawRectangleRec(b, hovered ? Color{50, 80, 110, 255} : Color{25, 45, 65, 255});
-    DrawRectangleLinesEx(b, 2, hovered ? SKYBLUE : LIGHTGRAY);
-    int fs = 20, tw = MeasureText(text, fs);
-    DrawText(text, (int)(b.x + (b.width - tw) / 2),
-             (int)(b.y + (b.height - fs) / 2), fs, RAYWHITE);
+void GraphicalView::drawButton(Rectangle b, const char* text, bool hovered, ButtonStyle style) {
+    Color base, hover, edge;
+    switch (style) {
+        case ButtonStyle::Primary:
+            base = Color{20, 100, 140, 255};
+            hover = Color{32, 146, 196, 255};
+            edge = COL_ACCENT;
+            break;
+        case ButtonStyle::Secondary:
+            base = Color{128, 34, 40, 255};
+            hover = Color{190, 48, 56, 255};
+            edge = COL_BAD;
+            break;
+        default:
+            base = Color{22, 42, 62, 255};
+            hover = Color{36, 66, 94, 255};
+            edge = COL_PANEL_EDGE;
+            break;
+    }
+
+    Rectangle r = b;
+    if (hovered) r.y -= 1.0f;
+
+    fillRounded(Rectangle{b.x, b.y + 4, b.width, b.height}, 10, Color{0, 0, 0, 100});
+    fillRounded(r, 10, hovered ? hover : base);
+    fillRounded(Rectangle{r.x + 2, r.y - 4, r.width - 4, r.height * 0.045f}, 8, Fade(WHITE, hovered ? 0.10f : 0.045f));
+
+    Color edgeC = hovered ? mixColor(edge, WHITE, 0.045f) : (style == ButtonStyle::Secondary ? edge : Fade(edge, 0.8f));
+    strokeRounded(r, 10, hovered ? 2.0f : 1.5f, edgeC);
+
+    float fs = (b.height < 40.0f) ? 17.0f : 20.0f;
+    drawTC(text, r.x + r.width / 2.0f, r.y + (r.height - fs) / 2.0f, fs, COL_TEXT);
 }
 
 void GraphicalView::handleTextInput(std::string& field, int maxLen) {

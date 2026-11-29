@@ -72,13 +72,17 @@ class GraphicalView : public IView {
      */
     [[nodiscard]] Vector2 getVirtualMousePosition() const;
 
+    /// Visual style of a button.
+    enum class ButtonStyle { Primary, Secondary, Danger };
+
     /**
      * @brief Draws a button with hover styling.
      * @param bounds Button bounds in screen coordinates.
      * @param text Button label.
      * @param hovered Whether the mouse is currently over the button.
+     * @param style Color scheme of the buttons
      */
-    void drawButton(Rectangle bounds, const char* text, bool hovered);
+    void drawButton(Rectangle bounds, const char* text, bool hovered, ButtonStyle style = ButtonStyle::Secondary);
 
     /**
      * @brief Handles text input for a UI field.
