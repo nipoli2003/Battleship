@@ -258,6 +258,31 @@ namespace {
             }
         }
     }
+
+    void drawInputBox(Rectangle b, const std::string& text, bool active, const char* placeholder) {
+        fillRounded(b, 8, COL_INPUT);
+        strokeRounded(b, 8, active ? 2.0f : 1.5f, active ? COL_ACCENT : COL_PANEL_EDGE);
+        const float fs = 20.0f;
+        const float ty = b.y + (b.height - fs) / 2.0f;
+        if (text.empty() && placeholder)
+            drawT(placeholder, b.x + 14, ty, fs, Fade(COL_TEXT_DIM, 0.6f));
+        else
+            drawT(text.c_str(), b.x + 14, ty, fs, COL_TEXT);
+        if (active && std::fmod(GetTime(), 1.0) < 0.55) {
+            float cx = b.x + 14 + (text.empty() ? 0.0f : textW(text.c_str(), fs)) + 3.0f;
+            DrawRectangleRec(Rectangle{cx, b.y + 9, 2, b.height - 18}, COL_ACCENT);
+        }
+    }
+
+    // Mouse -> board cell, with correct handling of negative offsets.
+    bool cellAt(Vector2 m, int ox, int oy, int cell, int size, int& cx, int& cy) {
+        int x = static_cast<int>(std::floor((m.x - ox) / cell));
+        int y = static_cast<int>(std::floor((m.y - oy) / cell));
+        if (x < 0 || y < 0 || x >= size || y >= size) return false;
+        cx = x;
+        cy = y;
+        return true;
+    }
 } // namespace
 
 GraphicalView::GraphicalView() = default;
@@ -327,7 +352,7 @@ void GraphicalView::drawButton(Rectangle b, const char* text, bool hovered, Butt
             hover = Color{32, 146, 196, 255};
             edge = COL_ACCENT;
             break;
-        case ButtonStyle::Secondary:
+        case ButtonStyle::Danger:
             base = Color{128, 34, 40, 255};
             hover = Color{190, 48, 56, 255};
             edge = COL_BAD;
@@ -626,8 +651,7 @@ void GraphicalView::render(const ClientState& state) {
     BeginMode2D(cam);
 
     ClearBackground(COL_BG_BOT);
-    drawOcean(static_cast<float>(GetTime()), VIRTUAL_WIDTH, VIRTUAL_HEIGHT,
-              state.scene == AppScene::TitleScreen, state.scene == AppScene::InGame);
+    drawOcean(static_cast<float>(GetTime()), VIRTUAL_WIDTH, VIRTUAL_HEIGHT, true, state.scene == AppScene::InGame);
 
     switch (state.scene) {
         case AppScene::TitleScreen:
@@ -713,16 +737,23 @@ void GraphicalView::renderTitleScreen(const ClientState& state) {
 }
 
 void GraphicalView::renderMainMenu(const ClientState& state) {
-    const char* title = "BATTLESHIP";
-    DrawText(title, (VIRTUAL_WIDTH - MeasureText(title, 96)) / 2, VIRTUAL_HEIGHT / 4, 96, SKYBLUE);
+    const float cx = VIRTUAL_WIDTH / 2.0f;
+    drawTitleText("BATTLESHIP", cx, 62, 76, 10.0f, COL_TEXT);
+    drawTrackedC("NAVAL COMBAT", cx, 150, 18, 8.0f, COL_ACCENT);
 
     Vector2 mouse = getVirtualMousePosition();
-    float bw = 280.f, bh = 50.f, bx = (VIRTUAL_WIDTH - bw) / 2.f;
-    float by = VIRTUAL_HEIGHT / 2.f - 60.f;
+
+    const float panelW = 360.0f, panelH = 330.0f;
+    Rectangle panel{(VIRTUAL_WIDTH - panelW) / 2.0f, 205.0f, panelW, panelH};
+    drawPanel(panel, 18);
+
+    float bw = 280.f, bh = 50.f, bx = panel.x + (panelW - bw) / 2.0f;
+    float by = panel.y + 34.0f;
+    const float step = 66.0f;
 
     Rectangle btnCreate{bx, by, bw, bh};
     bool hovCreate = !m_showSettingsModal && !m_showDifficultyModal && !m_showRulesModal && CheckCollisionPointRec(mouse, btnCreate);
-    drawButton(btnCreate, "Create Lobby", hovCreate);
+    drawButton(btnCreate, "Create Lobby", hovCreate, ButtonStyle::Primary);
     if (hovCreate && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         playClick();
         m_isCreating = true;
@@ -730,9 +761,9 @@ void GraphicalView::renderMainMenu(const ClientState& state) {
         if (m_owner) m_owner->openLobbySetup();
     }
 
-    Rectangle btnJoin{bx, by + 65.f, bw, bh};
+    Rectangle btnJoin{bx, by + step, bw, bh};
     bool hovJoin = !m_showSettingsModal && !m_showDifficultyModal && !m_showRulesModal && CheckCollisionPointRec(mouse, btnJoin);
-    drawButton(btnJoin, "Join Lobby", hovJoin);
+    drawButton(btnJoin, "Join Lobby", hovJoin, ButtonStyle::Primary);
     if (hovJoin && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         playClick();
         m_isCreating = false;
@@ -740,9 +771,9 @@ void GraphicalView::renderMainMenu(const ClientState& state) {
         if (m_owner) m_owner->openLobbySetup();
     }
 
-    Rectangle btnBot{bx, by + 130.f, bw, bh};
+    Rectangle btnBot{bx, by + step * 2, bw, bh};
     bool hovBot = !m_showSettingsModal && !m_showDifficultyModal && !m_showRulesModal && CheckCollisionPointRec(mouse, btnBot);
-    drawButton(btnBot, "Play vs Bot", hovBot);
+    drawButton(btnBot, "Play vs Bot", hovBot, ButtonStyle::Primary);
     if (hovBot && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         playClick();
         m_showDifficultyModal = true;
@@ -751,73 +782,68 @@ void GraphicalView::renderMainMenu(const ClientState& state) {
 
     
 
-    Rectangle btnExit{(VIRTUAL_WIDTH - bw) / 2.0f, by + 195.0f, bw, bh};
+    Rectangle btnExit{bx, by + step * 3, bw, bh};
     bool hovExit = !m_showSettingsModal && !m_showDifficultyModal && !m_showRulesModal && CheckCollisionPointRec(mouse, btnExit);
-    drawButton(btnExit, "Exit Game", hovExit);
+    drawButton(btnExit, "Exit Game", hovExit, ButtonStyle::Danger);
     if (hovExit && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         if (m_owner) m_owner->requestExit();
     }
 
     if (!m_showSettingsModal && !m_showDifficultyModal && !m_showRulesModal) {
-    drawSettingsTriggerButton(40.0f, VIRTUAL_HEIGHT - 65.0f);
-
-    // "How to Play" link, same style as Settings, placed to its right
-    Rectangle rulesBounds{180.0f, VIRTUAL_HEIGHT - 65.0f, 140.0f, 30.0f};
-    bool hovRules = CheckCollisionPointRec(mouse, rulesBounds);
-    Color c = hovRules ? SKYBLUE : LIGHTGRAY;
-    DrawCircleLines(rulesBounds.x + 12.0f, rulesBounds.y + 15.0f, 9.0f, c);
-    DrawText("?", rulesBounds.x + 8.0f, rulesBounds.y + 7.0f, 16, c);
-    DrawText("How to Play", rulesBounds.x + 28.0f, rulesBounds.y + 6.0f, 18, c);
-    if (hovRules && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-        playClick();
-        m_showRulesModal = true;
-    }
-}
-if (m_showRulesModal) renderRulesModal();
-
-    if (!m_showSettingsModal && !m_showDifficultyModal && !m_showRulesModal ) {
         drawSettingsTriggerButton(40.0f, VIRTUAL_HEIGHT - 65.0f);
+
+        // "How to Play" link, same style as Settings, placed to its right
+        Rectangle rulesBounds{180.0f, VIRTUAL_HEIGHT - 65.0f, 140.0f, 30.0f};
+        bool hovRules = CheckCollisionPointRec(mouse, rulesBounds);
+        Color c = hovRules ? SKYBLUE : LIGHTGRAY;
+        DrawCircleLines(rulesBounds.x + 12.0f, rulesBounds.y + 15.0f, 9.0f, c);
+        DrawText("?", rulesBounds.x + 8.0f, rulesBounds.y + 7.0f, 16, c);
+        DrawText("How to Play", rulesBounds.x + 28.0f, rulesBounds.y + 6.0f, 18, c);
+        if (hovRules && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+            playClick();
+            m_showRulesModal = true;
+        }
     }
     if (m_showRulesModal) renderRulesModal();
 }
 
 void GraphicalView::renderLobbySetup(const ClientState& state) {
+    const float cx = VIRTUAL_WIDTH / 2.0f;
     const char* heading = m_isCreating ? "CREATE LOBBY" : "JOIN LOBBY";
-    DrawText(heading, (VIRTUAL_WIDTH - MeasureText(heading, 32)) / 2, 80, 32, SKYBLUE);
+    drawTitleText(heading, cx, 62, 40, 6.0f, COL_TEXT);
 
     Vector2 mouse = getVirtualMousePosition();
-    float fw = 340.f, fh = 40.f, fx = (VIRTUAL_WIDTH - fw) / 2.f;
+    const float pw = 440.0f, py = 140.0f;
+    const float px = (VIRTUAL_WIDTH - pw) / 2.0f;
+    const float nextY = py + (m_isCreating ? 118.0f : 216.0f);
+    const float panelH = (nextY - py) + 128.0f;
+    drawPanel(Rectangle{px, py, pw, panelH}, 18);
 
-    DrawText("Server IP:", (int)fx, 195, 20, RAYWHITE);
-    Rectangle ipBox{fx, 220.f, fw, fh};
+    float fw = pw - 80.0f, fh = 44.0f, fx = px + 40.0f;
+
+    drawT("SERVER IP", fx, py + 28, 16, COL_TEXT_DIM);
+    Rectangle ipBox{fx, py + 52.f, fw, fh};
     bool ipSel = (m_activeInputField == 0);
-    DrawRectangleRec(ipBox, Color{10, 20, 35, 255});
-    DrawRectangleLinesEx(ipBox, 2, ipSel ? SKYBLUE : LIGHTGRAY);
-    DrawText(m_ipInput.c_str(), (int)(ipBox.x + 8), (int)(ipBox.y + 10), 20, RAYWHITE);
+    drawInputBox(ipBox, m_ipInput, ipSel, "e.g. 127.0.0.1");
     if (!m_showSettingsModal && CheckCollisionPointRec(mouse, ipBox) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
         m_activeInputField = 0;
     if (ipSel && !m_showSettingsModal)
         handleTextInput(m_ipInput, 64);
 
-    float nextY = 290.f;
-
     if (!m_isCreating) {
-        DrawText("Lobby Code:", (int)fx, (int)nextY - 5, 20, RAYWHITE);
-        Rectangle codeBox{fx, nextY + 20.f, fw, fh};
+        drawT("LOBBY CODE", fx, py + 124, 16, COL_TEXT_DIM);
+        Rectangle codeBox{fx, py + 148.f, fw, fh};
         bool codeSel = (m_activeInputField == 1);
-        DrawRectangleRec(codeBox, Color{10, 20, 35, 255});
-        DrawRectangleLinesEx(codeBox, 2, codeSel ? SKYBLUE : LIGHTGRAY);
-        DrawText(m_codeInput.c_str(), (int)(codeBox.x + 8), (int)(codeBox.y + 10), 20, RAYWHITE);
+        drawInputBox(codeBox, m_codeInput, codeSel, "6-character code");
         if (!m_showSettingsModal && CheckCollisionPointRec(mouse, codeBox) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
             m_activeInputField = 1;
         if (codeSel && !m_showSettingsModal)
             handleTextInput(m_codeInput, 6);
-        nextY += 80.f;
     }
 
-    Rectangle btnConn{(VIRTUAL_WIDTH - 220.f) / 2.f, nextY + 20.f, 220.f, 45.f};
+    Rectangle btnConn{px + (pw - 300.f) / 2.f, nextY, 300.f, 46.f};
     bool hovConn = !m_showSettingsModal && CheckCollisionPointRec(mouse, btnConn);
-    drawButton(btnConn, m_isCreating ? "Connect & Create" : "Connect & Join", hovConn);
+    drawButton(btnConn, m_isCreating ? "Connect & Create" : "Connect & Join", hovConn, ButtonStyle::Primary);
     if (hovConn && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && !m_ipInput.empty()) {
         playClick();
         if (m_owner) {
@@ -828,42 +854,51 @@ void GraphicalView::renderLobbySetup(const ClientState& state) {
         }
     }
 
-    Rectangle btnBack{(VIRTUAL_WIDTH - 200.f) / 2.f, nextY + 80.f, 200.f, 45.f};
+    Rectangle btnBack{px + (pw - 300.f) / 2.f, nextY + 58.f, 300.f, 42.f};
     bool hovBack = !m_showSettingsModal && CheckCollisionPointRec(mouse, btnBack);
     drawButton(btnBack, "Back to Menu", hovBack);
     if (hovBack && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         playClickMenu();
-        m_owner->resetToMenu();
+        if (m_owner) m_owner->resetToMenu();
     }
 
     drawSettingsTriggerButton(40.0f, VIRTUAL_HEIGHT - 65.0f);
 }
 
 void GraphicalView::renderLobbyWait(const ClientState& state) {
-    const auto sub = state.lobbySubState;
+    const auto sub   = state.lobbySubState;
     const auto& code = state.lobbyCode;
     const auto& err  = state.lobbyError;
+    const float cx = VIRTUAL_WIDTH / 2.0f, t = static_cast<float>(GetTime());
+
+    const float pw = 560.0f, ph = 370.0f, py = 130.0f;
+    Rectangle panel{(VIRTUAL_WIDTH - pw) / 2.0f, py, pw, ph};
+    drawPanel(panel, 18, COL_PANEL, sub == LobbySubState::Error ? COL_BAD : COL_PANEL_EDGE);
 
     if (sub == LobbySubState::Connecting) {
-        DrawText("Connecting...", (VIRTUAL_WIDTH - MeasureText("Connecting...", 28)) / 2, 300, 28, RAYWHITE);
+        drawSpinner(Vector2{cx, py + 120}, 30, t, COL_ACCENT);
+        drawTC("Connecting...", cx, py + 175, 26, COL_TEXT);
     } else if (sub == LobbySubState::ShowCode) {
-        const char* h = "LOBBY CREATED";
-        DrawText(h, (VIRTUAL_WIDTH - MeasureText(h, 32)) / 2, 120, 32, SKYBLUE);
-        const char* sub1 = "Share this code with your opponent:";
-        DrawText(sub1, (VIRTUAL_WIDTH - MeasureText(sub1, 20)) / 2, 200, 20, RAYWHITE);
-        DrawText(code.c_str(), (VIRTUAL_WIDTH - MeasureText(code.c_str(), 64)) / 2, 240, 64, YELLOW);
-        const char* sub2 = "Waiting for opponent to join...";
-        DrawText(sub2, (VIRTUAL_WIDTH - MeasureText(sub2, 20)) / 2, 340, 20, LIGHTGRAY);
+        drawTC("LOBBY CREATED", cx, py + 28, 30, COL_TEXT);
+        drawTC("Share this code with your opponent", cx, py + 74, 18, COL_TEXT_DIM);
+
+        Rectangle codeBox{cx - 170, py + 108, 340, 96};
+        fillRounded(codeBox, 14, COL_INPUT);
+        strokeRounded(codeBox, 14, 2.0f, COL_ACCENT);
+        drawTrackedC(code.c_str(), cx, codeBox.y + 18, 60, 10.0f, COL_WARN);
+
+        drawSpinner(Vector2{cx - 130, py + 244}, 11, t, COL_ACCENT);
+        drawTC("Waiting for opponent to join...", cx + 10, py + 233, 20, COL_TEXT_DIM);
     } else if (sub == LobbySubState::Waiting) {
-        const char* msg = "Joined! Waiting for game to start...";
-        DrawText(msg, (VIRTUAL_WIDTH - MeasureText(msg, 22)) / 2, 300, 22, RAYWHITE);
+        drawSpinner(Vector2{cx, py + 120}, 30, t, COL_ACCENT);
+        drawTC("Joined! Waiting for game to start...", cx, py + 175, 24, COL_TEXT);
     } else if (sub == LobbySubState::Error) {
-        DrawText("Error", (VIRTUAL_WIDTH - MeasureText("Error", 28)) / 2, 250, 28, RED);
-        DrawText(err.c_str(), (VIRTUAL_WIDTH - MeasureText(err.c_str(), 20)) / 2, 295, 20, LIGHTGRAY);
+        drawTC("CONNECTION ERROR", cx, py + 90, 30, COL_BAD);
+        drawTC(err.c_str(), cx, py + 145, 20, COL_TEXT_DIM);
     }
 
     Vector2 mouse = getVirtualMousePosition();
-    Rectangle btnBack{(VIRTUAL_WIDTH - 200.f) / 2.f, 430.f, 200.f, 45.f};
+    Rectangle btnBack{cx - 120.f, py + ph - 72.f, 240.f, 44.f};
     bool hovBack = !m_showSettingsModal && CheckCollisionPointRec(mouse, btnBack);
     drawButton(btnBack, "Back to Menu", hovBack);
     if (hovBack && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
@@ -1356,11 +1391,6 @@ void GraphicalView::renderGameOver(const ClientState& state) {
 // functions left to improve:
 // renderDifficultyModal
 // renderRulesModal
-
-// renderTitleScreen
-// renderMainMenu
-// renderLobbySetup
-// renderLobbyWait
 
 // randomizeLocalFleet
 // drawLocalBoard
