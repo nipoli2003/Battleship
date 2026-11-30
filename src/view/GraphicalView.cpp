@@ -203,24 +203,27 @@ namespace {
 
         const float seaY = H * 0.62f;
 
-        // Draw radar
         if (!calm) {
             // radar rings + sweep
             for (int i = 1; i <= 3; ++i)
                 DrawRing(radarCenter, 150.0f * i - 1.0f, 150.0f * i, 0, 360, 96, Fade(COL_ACCENT, 0.05f));
-            
-            float a = t * 0.7f;
-            float leadDeg = a * DEG2RAD;
-            auto radarEnd = Vector2{radarCenter.x + std::cos(a) * 450.0f, radarCenter.y + std::sin(a) * 450.0f};
 
-            DrawCircleSector(radarCenter, 450.f, leadDeg - 20.0f, leadDeg, 24, Fade(COL_ACCENT, 0.035f));
-            DrawLineEx(radarCenter, radarEnd, 4.5f, Fade(COL_ACCENT, 0.11f));
+            float a = t * 0.7f;
+            // Raylib DrawCircleSector uses 0 deg = down (+Y) and rotates clockwise,
+            // matching standard screen-space cos(a)/sin(a) with a -90 deg offset.
+            float leadDeg = a * RAD2DEG;
+            DrawCircleSector(radarCenter, 450.0f, leadDeg - 28.0f, leadDeg, 24, Fade(COL_ACCENT, 0.035f));
+            DrawLineEx(radarCenter,
+                    Vector2{radarCenter.x + std::cos(a) * 450.0f, radarCenter.y + std::sin(a) * 450.0f},
+                    4.5f, Fade(COL_ACCENT, 0.11f));
         }
 
         if (ship) {
             const float speed = 52.0f;
-            const float loopW = static_cast<float>(W)+ 1750.0f;
-            auto wrapX = [&](float offset) { return std::fmod(t * speed + offset, loopW); };
+            const float loopW = static_cast<float>(W) + 1750.0f;
+            auto wrapX = [&](float offset) {
+                return std::fmod(t * speed + offset, loopW) - 350.0f;
+            };
 
             // Unequal spacing across the horizon:
             // 1. Submarine (far ahead)
@@ -237,55 +240,22 @@ namespace {
         }
 
         // sea body (also hides the ship's keel)
-        DrawRectangleGradientV(0, static_cast<int>(seaY), W, H - static_cast<int>(seaY), Color{14, 52, 84, 235}, Color{4, 12, 24, 255});
+        DrawRectangleGradientV(0, static_cast<int>(seaY), W, H - static_cast<int>(seaY),
+                            Color{14, 52, 84, 235}, Color{4, 12, 24, 255});
 
-        // number of waves 
-        const int layers = (calm ? 2 : 4);
-        for (int l = 0; l < layers; l++) {
+        const int layers = calm ? 2 : 4;
+        for (int l = 0; l < layers; ++l) {
             float baseY = seaY + l * 52.0f;
             float amp = 5.0f + l * 3.0f;
             float sp = 0.9f + l * 0.35f;
-
             Vector2 prev{0, baseY};
             for (int x = 0; x <= W; x += 12) {
-                float y = baseY + std::sin(x * 0.012f + t * sp + l * 1.7f) * amp + std::sin(x * 0.027f - t * 0.8f) * amp * 0.4f;
+                float y = baseY + std::sin(x * 0.012f + t * sp + l * 1.7f) * amp +
+                        std::sin(x * 0.027f - t * 0.8f) * amp * 0.4f;
                 Vector2 cur{static_cast<float>(x), y};
-                if (x > 0) {
-                    DrawLineEx(prev, cur, 2.0f, Fade(COL_ACCENT, 0.06f + 0.03f * l));
-                }
-
+                if (x > 0) DrawLineEx(prev, cur, 2.0f, Fade(COL_ACCENT, 0.06f + 0.03f * l));
                 prev = cur;
             }
-        }
-    }
-
-    void drawInputBox(Rectangle b, const std::string& text, bool active, const char* placeholder) {
-        const float fs = 20.0f;
-        const float ty = b.y + (b.height - fs) / 2.0f;
-        float thick = (active ? 2.0f : 1.5f);
-        Color col = (active ? COL_ACCENT : COL_PANEL_EDGE);
-
-        fillRounded(b, 8, COL_INPUT);
-        strokeRounded(b, 8, thick, col);
-        if (text.empty() && placeholder) drawT(placeholder, b.x + 14, ty, fs, Fade(COL_TEXT_DIM, 0.6f));
-        else drawT(text.c_str(), b.x + 14, ty, fs, COL_TEXT);
-
-        if (active && std::fmod(GetTime(), 1.0) < 0.55) {
-            float cx = b.x + 14 + (text.empty() ? 0.0f : textW(text.c_str(), fs)) + 3.0f;
-            auto rec = Rectangle{cx, b.y + 9, 2, b.height - 18};
-            DrawRectangleRec(rec, COL_ACCENT);
-        }
-    }
-
-    // Mouse -> board cell, with correct handling of negative offsets.
-    bool cellAt(Vector2 m, int ox, int oy, int cell, int size, int& cx, int& cy) {
-        int x = static_cast<int>(std::floor((m.x - ox) / cell));
-        int y = static_cast<int>(std::floor((m.y - oy) / cell));
-        if (x < 0 || y < 0 || x >= cell || y >= cell) return false;
-        else {
-            cx = x;
-            cy = y;
-            return true;
         }
     }
 } // namespace
@@ -714,47 +684,28 @@ void GraphicalView::render(const ClientState& state) {
 void GraphicalView::renderTitleScreen(const ClientState& state) {
     Vector2 mouse = getVirtualMousePosition();
     float time = static_cast<float>(GetTime());
+    const float cx = VIRTUAL_WIDTH / 2.0f;
 
-    DrawRectangleGradientV(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT,
-                           Color{10, 20, 32, 255}, Color{5, 10, 18, 255});
-    for (int y = 200; y < VIRTUAL_HEIGHT - 80; y += 40) {
-        DrawLine(0, y, VIRTUAL_WIDTH, y, Color{25, 45, 65, 80});
-    }
+    drawTrackedC("CLASH OF THE DREADNOUGHTS", cx, 128, 20, 6.0f, COL_ACCENT);
+    drawTitleText("BATTLESHIP", cx, 160, 96, 12.0f, COL_TEXT);
 
-    const char* subtitle = "* * *   CLASH OF THE DREADNOUGHTS   * * *";
-    int subSize = 20;
-    DrawText(subtitle, (VIRTUAL_WIDTH - MeasureText(subtitle, subSize)) / 2, 190, subSize, SKYBLUE);
+    // decorative rule under the title
+    float rw = 360.0f;
+    DrawRectangleRec(Rectangle{cx - rw / 2, 278, rw, 2}, Fade(COL_ACCENT, 0.55f));
+    DrawPoly(Vector2{cx, 279}, 4, 6.0f, 45.0f, COL_ACCENT);
 
-    const char* title = "B A T T L E S H I P";
-    int titleSize = 58;
-    int titleW = MeasureText(title, titleSize);
-    int titleBoxW = titleW + 60;
-    int titleBoxH = 90;
-    int titleBoxX = (VIRTUAL_WIDTH - titleBoxW) / 2;
-    int titleBoxY = 240;
-
-    DrawRectangle(titleBoxX, titleBoxY, titleBoxW, titleBoxH, Color{18, 30, 44, 230});
-    DrawRectangleLinesEx(Rectangle{static_cast<float>(titleBoxX), static_cast<float>(titleBoxY),
-                                   static_cast<float>(titleBoxW), static_cast<float>(titleBoxH)},
-                         2, SKYBLUE);
-    DrawText(title, (VIRTUAL_WIDTH - titleW) / 2, titleBoxY + 16, titleSize, RAYWHITE);
-
-    float pulseAlpha = 0.35f + 0.65f * (0.5f * (std::sin(time * 3.5f) + 1.0f));
-    const char* prompt = "[ PRESS ANY BUTTON TO PLAY ]";
-    int promptSize = 24;
-    Color promptColor = Fade(RAYWHITE, pulseAlpha);
-    DrawText(prompt, (VIRTUAL_WIDTH - MeasureText(prompt, promptSize)) / 2, 420, promptSize, promptColor);
+    float pulse = 0.35f + 0.65f * (0.5f * (std::sin(time * 3.5f) + 1.0f));
+    drawTC("PRESS ANY KEY TO PLAY", cx, 540, 24, Fade(COL_TEXT, pulse));
 
     Rectangle cogBounds{40.0f, static_cast<float>(VIRTUAL_HEIGHT - 65), 140.0f, 32.0f};
     bool cogHover = CheckCollisionPointRec(mouse, cogBounds);
+    drawSettingsTriggerButton(40.0f, VIRTUAL_HEIGHT - 65.0f);
 
-    DrawText("[F / F11: Fullscreen]", 40, VIRTUAL_HEIGHT - 32, 16, DARKGRAY);
-    const char* version = "Version 1.0";
-    DrawText(version, VIRTUAL_WIDTH - MeasureText(version, 16) - 40, VIRTUAL_HEIGHT - 32, 16, DARKGRAY);
+    drawT("F / F11  -  Fullscreen", 40, VIRTUAL_HEIGHT - 30, 16, COL_TEXT_DIM);
+    drawTR("Version 1.0", VIRTUAL_WIDTH - 40.0f, VIRTUAL_HEIGHT - 30, 16, COL_TEXT_DIM);
 
     bool keyPressed = (GetKeyPressed() > 0) && !IsKeyPressed(KEY_F) && !IsKeyPressed(KEY_F11);
     bool mouseClicked = IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && !cogHover;
-
 
     if (!m_showSettingsModal && (keyPressed || mouseClicked)) {
         if (m_owner) m_owner->goToMenu();
