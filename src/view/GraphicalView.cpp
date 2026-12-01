@@ -100,6 +100,18 @@ namespace {
         if (cr > 0) std::swap(b, c);
         DrawTriangle(a, b, c, col);
     }
+    void quad(Vector2 a, Vector2 b, Vector2 c, Vector2 d, Color k) {
+        tri(a, b, c, k);
+        tri(a, c, d, k);
+    }
+
+    static inline Vector2 pt(float x, float waterY, float s, float px, float py) {
+        return (Vector2){x + px * s, waterY + py * s};
+    }
+
+    static inline void rect(float x, float waterY, float s, float rx, float ry, float rw, float rh, Color c) {
+        DrawRectangleRec((Rectangle){x + rx * s, waterY + ry * s, rw * s, rh * s}, c);
+    }
 
     void drawPanel(Rectangle r, float radius = 14.0f, Color fill = COL_PANEL, Color edge = COL_PANEL_EDGE) {
         fillRounded(Rectangle{r.x, r.y + 6, r.width, r.height}, radius, Color{0, 0, 0, 90}); // shadow
@@ -122,64 +134,259 @@ namespace {
         DrawRing(c, r * 0.38f, r * 0.85f, 0, 360, 24, col);
     }
 
-    // Simple warship silhouette, bow facing right. (x, waterY) = stern at waterline.
-    void drawWarship(float x, float waterY, float s, Color col) {
-        auto R = [&](float rx, float ry, float rw, float rh) {
-            DrawRectangleRec(Rectangle{x + rx * s, waterY + ry * s, rw * s, rh * s}, col);
+    // Waving ensign. (fx, fy) = top of the flag pole, the flag streams to the left.
+    void drawFlag(float fx, float fy, float s, float t, Color col) {
+        float w1 = std::sin(t * 7.0f) * 1.3f, w2 = std::sin(t * 7.0f + 0.9f) * 1.3f;
+        Vector2 a{fx, fy}, b{fx - 13.0f * s, fy + w1 * s};
+        Vector2 c{fx - 13.0f * s, fy + (6.0f + w2) * s}, d{fx, fy + 6.0f * s};
+        tri(a, b, c, col);
+        tri(a, c, d, col);
+    }
+
+    // ---------------------------------------------------------------------
+    // Destroyer / frigate. Length 228.
+    void drawWarship(float x, float waterY, float s, Color col, float t) {
+        const Color light = mixColor(col, WHITE, 0.22f);
+        const Color dark = mixColor(col, BLACK, 0.40f);
+        const Color band = mixColor(col, COL_BAD, 0.32f);
+        
+        // --- UPDATED HULL TOP ---
+        const Vector2 top[7] = {
+            pt(x, waterY, s, 0, -14), pt(x, waterY, s, 40, -14.5f), pt(x, waterY, s, 90, -15.5f),
+            pt(x, waterY, s, 140, -17), pt(x, waterY, s, 180, -21), pt(x, waterY, s, 205, -24), // Lowered 205 point
+            pt(x, waterY, s, 228, -28) // Lowered tip (was -34)
         };
-        auto P = [&](float px, float py) { return Vector2{x + px * s, waterY + py * s}; };
-        // hull
-        tri(P(0, -16), P(185, -16), P(165, 10), col);
-        tri(P(0, -16), P(165, 10), P(14, 10), col);
-        tri(P(185, -16), P(222, -30), P(165, 10), col);
-        // superstructure
-        R(70, -36, 56, 20);
-        R(88, -54, 24, 18);
-        R(128, -46, 14, 30);
-        R(98, -82, 3, 28);
+        // --- UPDATED HULL BOTTOM ---
+        const Vector2 bot[7] = {
+            pt(x, waterY, s, 8, 2), pt(x, waterY, s, 40, 2), pt(x, waterY, s, 90, 2),
+            pt(x, waterY, s, 140, 2), pt(x, waterY, s, 180, 2), pt(x, waterY, s, 205, -10), // Raised bottom 205 point
+            pt(x, waterY, s, 228, -28) // Matches tip
+        };
+        for (int i = 0; i < 6; ++i) quad(top[i], top[i + 1], bot[i + 1], bot[i], col);
+        for (int i = 0; i < 6; ++i) DrawLineEx(top[i], top[i + 1], 1.3f * s, light);
+        rect(x, waterY, s, 8, -3.2f, 178, 3.0f, band);
+        for (float px = 22; px < 170; px += 13)
+            DrawCircleV(pt(x, waterY, s, px, -8.5f), 0.9f * s, Fade(COL_WARN, 0.85f));
+
         // turrets + barrels
-        R(26, -25, 24, 9);
-        R(150, -25, 24, 9);
-        R(172, -22, 26, 3);
-        R(2, -22, 26, 3);
+        quad(pt(x, waterY, s, 26, -15), pt(x, waterY, s, 52, -15), pt(x, waterY, s, 48, -24), pt(x, waterY, s, 31, -24), col);
+        DrawLineEx(pt(x, waterY, s, 31, -21), pt(x, waterY, s, 6, -25), 2.2f * s, col);
+        quad(pt(x, waterY, s, 150, -17), pt(x, waterY, s, 176, -17.5f), pt(x, waterY - 5, s, 172, -26), pt(x, waterY - 5, s, 155, -26), col);
+        DrawLineEx(pt(x, waterY - 5, s, 172, -22), pt(x, waterY - 5, s, 210, -30), 2.2f * s, col);
+
+        // deckhouse + bridge
+        quad(pt(x, waterY, s, 60, -15), pt(x, waterY, s, 134, -16), pt(x, waterY, s, 130, -34), pt(x, waterY, s, 68, -34), col);
+        quad(pt(x, waterY, s, 84, -34), pt(x, waterY, s, 116, -34), pt(x, waterY, s, 111, -50), pt(x, waterY, s, 92, -50), col);
+        rect(x, waterY, s, 94, -46, 16, 2.2f, Fade(COL_WARN, 0.9f));
+        for (float px = 72; px < 126; px += 9) rect(x, waterY, s, px, -27, 4, 2, Fade(COL_WARN, 0.7f));
+
+        // mast, radar, warning light
+        rect(x, waterY, s, 99, -92, 2.5f, 42, col);
+        rect(x, waterY, s, 92, -78, 18, 2, col);
+        float dw = 16.0f * fabsf(cosf(t * 2.2f)) + 1.5f;
+        rect(x, waterY + 5, s, 100.2f - dw / 2.0f, -96.5f, dw, 2.4f, light);
+        if (fmodf(t, 1.1f) < 0.25f) {
+            DrawCircleV(pt(x, waterY + 5, s, 100.2f, -98.5f), 5.0f * s, Fade(COL_BAD, 0.25f));
+            DrawCircleV(pt(x, waterY + 5, s, 100.2f, -98.5f), 1.7f * s, COL_BAD);
+        }
+
+        // stern rail, ensign, bow light
+        rect(x, waterY, s, 6, -17.5f, 18, 0.7f, light);
+        for (float px = 6; px <= 24; px += 6) rect(x, waterY, s, px, -17.5f, 0.8f, 3.5f, light);
+        rect(x, waterY, s, 3, -36, 1.6f, 22, col);
+        drawFlag(x + 3 * s, waterY - 36 * s, s, t, Fade(COL_BAD, 0.85f));
+        DrawCircleV(pt(x, waterY, s, 227, -28), 1.3f * s, COL_ACCENT);
     }
 
-    // Aircraft carrier silhouette, bow facing right. (x, waterY) = stern at waterline.
-    void drawCarrier(float x, float waterY, float s, Color col) {
-        auto R = [&](float rx, float ry, float rw, float rh) {
-            DrawRectangleRec(Rectangle{x + rx * s, waterY + ry * s, rw * s, rh * s}, col);
+    // ---------------------------------------------------------------------
+    // Aircraft carrier. Length 272.
+    void drawCarrier(float x, float waterY, float s, Color col, float t) {
+        const Color light = mixColor(col, WHITE, 0.22f);
+        const Color dark = mixColor(col, BLACK, 0.40f);
+        const Color band = mixColor(col, COL_BAD, 0.32f);
+
+        const Vector2 top[6] = {
+            pt(x, waterY, s, 14, -16), pt(x, waterY, s, 70, -16), pt(x, waterY, s, 130, -16),
+            pt(x, waterY, s, 200, -16), pt(x, waterY, s, 240, -17), pt(x, waterY, s, 272, -24)
         };
-        auto P = [&](float px, float py) { return Vector2{x + px * s, waterY + py * s}; };
-        // lower hull + clean tapered bow wedge
-        tri(P(12, -16), P(235, -16), P(215, 10), col);
-        tri(P(12, -16), P(215, 10), P(24, 10), col);
-        tri(P(235, -16), P(272, -24), P(215, 10), col);
-        // continuous flight deck
-        R(0, -24, 272, 8);
-        // control island + radar mast
-        R(145, -44, 34, 20);
-        R(152, -56, 18, 12);
-        R(160, -76, 3, 20);
-        R(154, -70, 15, 2);
+        const Vector2 bot[6] = {
+            pt(x, waterY, s, 26, 2), pt(x, waterY, s, 70, 2), pt(x, waterY, s, 130, 2),
+            pt(x, waterY, s, 200, 2), pt(x, waterY, s, 240, -2.7f), pt(x, waterY, s, 272, -24)
+        };
+        for (int i = 0; i < 5; ++i) quad(top[i], top[i + 1], bot[i + 1], bot[i], col);
+        rect(x, waterY, s, 26, -3.2f, 210, 3.0f, band);
+        rect(x, waterY, s, 30, -13, 90, 5.5f, Fade(COL_WARN, 0.20f));
+        for (float px = 130; px < 232; px += 11)
+            DrawCircleV(pt(x, waterY, s, px, -9), 0.9f * s, Fade(COL_WARN, 0.85f));
+        rect(x, waterY, s, 60, -16, 14, 3, col);
+        rect(x, waterY, s, 150, -16, 14, 3, col);
+
+        // flight deck
+        rect(x, waterY, s, 0, -24, 272, 8, col);
+        rect(x, waterY, s, 0, -24, 272, 1.2f, light);
+        rect(x, waterY, s, 0, -17.2f, 272, 1.2f, dark);
+        rect(x, waterY, s, 185, -24, 26, 2.5f, dark);
+
+        // parked fighters
+        float jetPos[5] = {30, 55, 82, 112, 218};
+        for (int j = 0; j < 5; ++j) {
+            float px = jetPos[j];
+            rect(x, waterY, s, px, -27, 13, 2.4f, light);
+            tri(pt(x, waterY, s, px + 13, -27), pt(x, waterY, s, px + 17, -25.8f), pt(x, waterY, s, px + 13, -24.6f), light);
+            tri(pt(x, waterY, s, px + 1, -27), pt(x, waterY, s, px - 1, -32.5f), pt(x, waterY, s, px + 4, -27), light);
+            rect(x, waterY, s, px + 5, -24.8f, 6, 0.8f, light);
+        }
+
+        // chasing stern lights
+        for (int i = 0; i < 6; ++i) {
+            bool on = ((int)(t * 7.0f) % 6) == i;
+            DrawCircleV(pt(x, waterY + 1, s, 3 + i * 5.0f, -25.3f), 1.0f * s, Fade(COL_WARN, on ? 0.95f : 0.30f));
+        }
+
+        // island + mast + radar
+        quad(pt(x, waterY, s, 146, -24), pt(x, waterY, s, 182, -24), pt(x, waterY, s, 179, -44), pt(x, waterY, s, 150, -44), col);
+        rect(x, waterY, s, 145, -42, 38, 3, col);
+        quad(pt(x, waterY, s, 150, -44), pt(x, waterY, s, 176, -44), pt(x, waterY, s, 172, -56), pt(x, waterY, s, 154, -56), col);
+        rect(x, waterY, s, 157, -52, 12, 2.2f, Fade(COL_WARN, 0.9f));
+        for (float px = 150; px < 178; px += 6) rect(x, waterY, s, px, -36, 3, 2, Fade(COL_WARN, 0.7f));
+
+        rect(x, waterY, s, 160, -80, 2.6f, 24, col);
+        rect(x, waterY, s, 153, -72, 17, 2, col);
+        rect(x, waterY, s, 170, -70, 1.0f, 14, col);
+        float dw = 14.0f * fabsf(cosf(t * 1.8f)) + 1.5f;
+        rect(x, waterY + 5, s, 161.3f - dw / 2.0f, -83.5f, dw, 2.4f, light);
+        if (fmodf(t + 0.5f, 1.3f) < 0.22f) {
+            DrawCircleV(pt(x, waterY + 5, s, 161.3f, -85), 5.0f * s, Fade(COL_BAD, 0.25f));
+            DrawCircleV(pt(x, waterY + 5, s, 161.3f, -85), 1.7f * s, COL_BAD);
+        }
+
+        rect(x, waterY, s, 3, -34, 1.4f, 10, col);
+        drawFlag(x + 3 * s, waterY - 34 * s, s, t, Fade(COL_BAD, 0.85f));
+        DrawCircleV(pt(x + 6, waterY, s, 268, -24.5f), 1.3f * s, COL_ACCENT);
     }
 
-    // Submarine silhouette, bow facing right. (x, waterY) = stern at waterline.
-    void drawSubmarine(float x, float waterY, float s, Color col) {
-        auto R = [&](float rx, float ry, float rw, float rh) {
-            DrawRectangleRec(Rectangle{x + rx * s, waterY + ry * s, rw * s, rh * s}, col);
+    // ---------------------------------------------------------------------
+    // Submarine, surfaced. Length 180.
+    void drawSubmarine(float x, float waterY, float s, Color col, float t) {
+        const Color light = mixColor(col, WHITE, 0.22f);
+        const Color dark = mixColor(col, BLACK, 0.40f);
+
+        // ---- HULL (x=30 to x=180) ----
+        Vector2 top[19], bot[19];
+        
+        // Center the hull vertically for a perfectly symmetrical nose
+        const float centerY = -4.5f;
+        const float hullHeight = 9.5f; 
+
+        for (int i = 0; i <= 18; ++i) {
+            float u = (float)i / 18.0f; // 0.0 to 1.0
+            float px = 30.0f + 150.0f * u; 
+            
+            // Cylinder for the first 50%, then a semi-circle for the nose
+            float shape = 1.0f;
+            if (u > 0.5f) {
+                float v = (u - 0.5f) / 0.5f; // 0.0 to 1.0 over the nose
+                shape = sqrtf(fmaxf(0.0f, 1.0f - v * v)); // Hemisphere curve
+            }
+            
+            top[i] = pt(x, waterY, s, px, centerY - hullHeight * shape);
+            bot[i] = pt(x, waterY, s, px, centerY + hullHeight * shape);
+        }
+        
+        for (int i = 0; i < 18; ++i) quad(top[i], top[i + 1], bot[i + 1], bot[i], col);
+        for (int i = 0; i < 18; ++i) DrawLineEx(top[i], top[i + 1], 1.4f * s, light);
+        
+        // Wet sheen along the waterline
+        DrawLineEx(pt(x, waterY, s, 20, 0), pt(x, waterY, s, 176, 0), 1.2f * s, Fade(COL_ACCENT, 0.25f));
+
+        // ---- STERN: TURBINE & BOTTLENECK (x=0 to x=30) ----
+        rect(x, waterY, s, 0, -4, 8, 9, dark);
+        rect(x, waterY, s, 7, -4.5f, 1.5f, 10, light); // Nozzle ring
+        quad(pt(x, waterY, s, 8, -4), pt(x, waterY, s, 30, -14), pt(x, waterY, s, 30, 5), pt(x, waterY, s, 8, 5), col);
+
+        // Vertical Stabilizers (Top & Bottom Fins)
+        quad(pt(x, waterY, s, 10, -4), pt(x, waterY, s, 22, -4), pt(x, waterY, s, 18, -16), pt(x, waterY, s, 14, -16), col);
+        quad(pt(x, waterY, s, 10, 5), pt(x, waterY, s, 22, 5), pt(x, waterY, s, 18, 12), pt(x, waterY, s, 14, 12), col);
+        // ---------------------------------------------------
+
+        // ---- DECK GUN ----
+        rect(x, waterY - 4, s, 140, -15.0f, 7, 6, col);
+        DrawLineEx(pt(x, waterY, s, 147, -15.5f), pt(x, waterY, s, 162, -17.5f), 1.4f * s, col);
+
+        // ---- SAIL & DIVING PLANES (x=83 to x=117) ----
+        quad(pt(x, waterY, s, 83, -12), pt(x, waterY, s, 117, -12), pt(x, waterY, s, 113, -32), pt(x, waterY, s, 89, -32), col);
+        quad(pt(x, waterY, s, 81, -22), pt(x, waterY, s, 121, -22), pt(x, waterY, s, 119, -19.5f), pt(x, waterY, s, 83, -19.5f), col);
+        for (float px = 95; px <= 107; px += 6) 
+            DrawCircleV(pt(x, waterY, s, px, -27), 1.1f * s, Fade(COL_WARN, 0.8f));
+
+        // ---- PERISCOPE, SNORKEL & ANTENNAS (x=99 to x=107) ----
+        rect(x, waterY, s, 99, -48, 2, 16, col);
+        rect(x, waterY, s, 100, -49.5f, 6, 2, col);
+        rect(x, waterY, s, 107, -43, 1.6f, 11, col);
+        
+        // ---- ANIMATIONS ----
+        DrawCircleV(pt(x, waterY, s, 106, -48.5f), 1.0f * s, Fade(WHITE, 0.45f + 0.45f * sinf(t * 3.0f)));
+        if (fmodf(t, 2.0f) < 0.12f) 
+            DrawCircleV(pt(x, waterY, s, 100, -50.5f), 1.4f * s, Fade(WHITE, 0.9f));
+    }
+    
+    // ---------------------------------------------------------------------
+    // Jet formations and solos
+    void drawAircraft(float x, float y, float s, Color col, float t = 0.0f) {
+        auto P = [&](float px, float py) { return Vector2{x + px * s, y + py * s}; };
+        auto R = [&](float rx, float ry, float rw, float rh, Color c) {
+            DrawRectangleRec(Rectangle{x + rx * s, y + ry * s, rw * s, rh * s}, c);
         };
-        auto P = [&](float px, float py) { return Vector2{x + px * s, waterY + py * s}; };
-        // streamlined hull + rounded bow/stern
-        R(14, -13, 122, 23);
-        DrawCircleV(P(14, 0), 13.0f * s, col);
-        DrawCircleV(P(136, -1), 12.0f * s, col);
-        // tail fin
-        tri(P(4, -12), P(16, -24), P(22, -12), col);
-        // conning tower (sail) + diving plane + periscopes
-        R(66, -34, 28, 21);
-        R(63, -26, 34, 3);
-        R(78, -48, 2, 14);
-        R(84, -44, 2, 10);
+        // convex quad, vertices in perimeter order
+        auto quad = [&](Vector2 a, Vector2 b, Vector2 c, Vector2 d, Color k) {
+            tri(a, b, c, k);
+            tri(a, c, d, k);
+        };
+
+        const float tailX = -24.0f;
+        const float flick = 0.5f + 0.5f * std::sin(t * 55.0f); // 0..1, fast flutter
+        const Color light = mixColor(col, WHITE, 0.22f);
+        const Color dark = mixColor(col, BLACK, 0.40f);
+
+        // ---- contrail (fades out behind the jet)
+        DrawRectangleGradientH(static_cast<int>(x + (tailX - 150.0f) * s), static_cast<int>(y - 1.5f * s),
+                               static_cast<int>(150.0f * s), std::max(2, static_cast<int>(3.0f * s)),
+                               Fade(WHITE, 0.0f), Fade(WHITE, 0.20f));
+
+        // ---- afterburner: glow, outer flame, hot core
+        const float len = 11.0f + 5.0f * flick;
+        DrawCircleV(P(tailX - 3.0f, 0.0f), 9.0f * s, Fade(COL_WARN, 0.14f));
+        tri(P(tailX, -3.2f), P(tailX - len, 0.0f), P(tailX, 3.2f), Fade(COL_WARN, 0.9f));
+        tri(P(tailX, -1.6f), P(tailX - len * 0.6f, 0.0f), P(tailX, 1.6f), Color{255, 240, 200, 255});
+
+        // ---- tail fin (swept) and tailplane
+        quad(P(-20, -4), P(-27, -21), P(-17, -21), P(-4, -4), col);
+        tri(P(-8, 2), P(-26, 7), P(-6, 7), col);
+
+        // ---- main wing (delta) with a missile on the pylon
+        quad(P(-2, 3), P(20, 3), P(8, 15), P(-8, 15), col);
+        R(-2.0f, 14.5f, 13.0f, 2.0f, light);
+        tri(P(11, 14.5f), P(15, 15.5f), P(11, 16.5f), light);
+
+        // ---- fuselage: tapered body, nose cone, chin intake
+        quad(P(-24, -4), P(10, -5.5f), P(10, 5.5f), P(-24, 4), col);
+        quad(P(10, -5.5f), P(30, -3.5f), P(30, 4), P(10, 5.5f), col);
+        tri(P(30, -3.5f), P(54, 1.5f), P(30, 4), col);
+        quad(P(10, 5), P(27, 3.8f), P(25, 7.2f), P(12, 7.6f), col);
+        R(-27.0f, -3.4f, 4.0f, 6.8f, dark); // engine nozzle
+
+        // ---- canopy with a glint
+        tri(P(12, -5.3f), P(19, -9.5f), P(28, -3.4f), col);
+        tri(P(15, -5.6f), P(19.5f, -8.2f), P(25, -4.0f), Fade(COL_ACCENT, 0.55f));
+
+        // ---- subtle top highlight along the spine
+        R(-20.0f, -4.0f, 50.0f, 1.1f, Fade(WHITE, 0.10f));
+
+        // ---- navigation lights: red wing tip, white tail strobe
+        if (std::fmod(t, 1.4f) < 0.18f) {
+            DrawCircleV(P(-8, 15), 1.6f * s, COL_BAD);
+            DrawCircleV(P(-22, -21), 1.6f * s, WHITE);
+        }
     }
 
     /**
@@ -225,18 +432,42 @@ namespace {
                 return std::fmod(t * speed + offset, loopW) - 350.0f;
             };
 
+                        // --- AIRCRAFT PACK ---
+            // 25% faster than the ships
+            const float planeSpeed = speed * 1.50f; 
+            auto wrapPlaneX = [&](float offset) {
+                return std::fmod(t * planeSpeed + offset, loopW) - 350.0f;
+            };
+
+            float bobPlane = std::sin(t * 2.5f) * 2.0f; // Faster, gentler bobbing
+            
+            // ---------------------------------------------------------------------
+            // Diamond-formation of 4 aircraft high in the sky
+            // We pass the relative offsets directly into wrapPlaneX so they wrap individually
+            drawAircraft(wrapPlaneX(950.0f), seaY - 140.0f + bobPlane, 0.8f, Color{42, 62, 82, 255}); // Leader
+            drawAircraft(wrapPlaneX(900.0f), seaY - 170.0f + bobPlane, 0.8f, Color{36, 56, 76, 255}); // Left Wingman
+            drawAircraft(wrapPlaneX(900.0f), seaY - 110.0f + bobPlane, 0.8f, Color{36, 56, 76, 255}); // Right Wingman
+            drawAircraft(wrapPlaneX(840.0f), seaY - 140.0f + bobPlane, 0.8f, Color{30, 50, 70, 255}); // Tail
+
+            // Lone fighters (wrapping independently)
+            drawAircraft(wrapPlaneX(160.0f),  seaY - 380.0f + bobPlane, 0.8f, Color{30, 50, 70, 255});
+            drawAircraft(wrapPlaneX(40.0f),   seaY - 370.0f + bobPlane, 0.8f, Color{30, 50, 70, 255});
+            drawAircraft(wrapPlaneX(-1400.0f), seaY - 400.0f + bobPlane, 0.8f, Color{30, 50, 70, 255});
+            drawAircraft(wrapPlaneX(-1700.0f), seaY - 390.0f + bobPlane, 0.8f, Color{30, 50, 70, 255});
+            
+            // ---------------------------------------------------------------------
             // Unequal spacing across the horizon:
             // 1. Submarine (far ahead)
             float bobSub = std::sin(t * 2.1f + 1.2f) * 2.2f;
-            drawSubmarine(wrapX(1210.0f), seaY + 7.0f + bobSub, 0.90f, Color{22, 42, 60, 255});
+            drawSubmarine(wrapX(1210.0f), seaY + 5.0f + bobSub, 0.90f, Color{22, 42, 60, 255}, t);
 
             // 2. Battleship (mid-pack)
             float bobShip = std::sin(t * 1.6f) * 3.0f;
-            drawWarship(wrapX(520.0f), seaY + 6.0f + bobShip, 0.95f, Color{26, 48, 68, 255});
+            drawWarship(wrapX(520.0f), seaY + 3.0f + bobShip, 0.95f, Color{26, 48, 68, 255}, t);
 
             // 3. Aircraft Carrier (trailing behind with a wider gap)
             float bobCar = std::sin(t * 1.3f + 2.4f) * 2.5f;
-            drawCarrier(wrapX(0.0f), seaY + 6.0f + bobCar, 0.92f, Color{20, 39, 56, 255});
+            drawCarrier(wrapX(0.0f), seaY + 3.0f + bobCar, 0.92f, Color{20, 39, 56, 255}, t);
         }
 
         // sea body (also hides the ship's keel)
@@ -922,23 +1153,20 @@ void GraphicalView::randomizeLocalFleet() {
 }
 
 void GraphicalView::drawLocalBoard(int startX, int startY, const Board& board) {
-    for (int y = 0; y < Board::SIZE; ++y) {
-        for (int x = 0; x < Board::SIZE; ++x) {
-            Rectangle cell{(float)(startX + x * CELL_SIZE), (float)(startY + y * CELL_SIZE),
-                           (float)CELL_SIZE, (float)CELL_SIZE};
-            Color fill = Color{20, 40, 60, 255};
-            CellState cs = board.getCell(x, y);
-            if (cs != CellState::Empty && cs != CellState::Hit && cs != CellState::Miss)
-                fill = DARKGRAY;
-            DrawRectangleRec(cell, fill);
-            DrawRectangleLinesEx(cell, 1, Color{50, 75, 100, 255});
-        }
-    }
+    std::vector<int> cells(Board::SIZE * Board::SIZE, static_cast<int>(CellState::Empty));
+    for (int y = 0; y < Board::SIZE; ++y)
+        for (int x = 0; x < Board::SIZE; ++x)
+            cells[y * Board::SIZE + x] = static_cast<int>(board.getCell(x, y));
+    drawGrid(startX, startY, cells, false, false);
 }
 
 void GraphicalView::renderPlacement(const ClientState& state) {
+    const bool inputOK = !m_showSettingsModal && !m_showExitConfirm;
+    const float cx = VIRTUAL_WIDTH / 2.0f;
+    Vector2 mouse = getVirtualMousePosition();
+
     Rectangle btnLeave{20.f, 20.f, 100.f, 35.f};
-    bool hovLeave = !m_showSettingsModal && !m_showExitConfirm && CheckCollisionPointRec(getVirtualMousePosition(), btnLeave);
+    bool hovLeave = inputOK && CheckCollisionPointRec(mouse, btnLeave);
     drawButton(btnLeave, "< Menu", hovLeave);
     if (hovLeave && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         playClick();
@@ -946,19 +1174,19 @@ void GraphicalView::renderPlacement(const ClientState& state) {
     }
 
     if (m_placementSent) {
-        const char* msg = "Fleet deployed — waiting for opponent...";
-        DrawText(msg, (VIRTUAL_WIDTH - MeasureText(msg, 22)) / 2, VIRTUAL_HEIGHT / 2 - 11, 22, YELLOW);
+        Rectangle p{cx - 280, VIRTUAL_HEIGHT / 2.0f - 90, 560, 180};
+        drawPanel(p, 18);
+        drawSpinner(Vector2{cx, p.y + 55}, 24, static_cast<float>(GetTime()), COL_WARN);
+        drawTC("Fleet deployed - waiting for opponent...", cx, p.y + 105, 22, COL_WARN);
         return;
     }
-
-    drawSettingsTriggerButton(40.0f, VIRTUAL_HEIGHT - 65.0f);
 
     if (IsKeyPressed(KEY_R))
         m_placementOrientation = (m_placementOrientation == Orientation::Horizontal)
                                      ? Orientation::Vertical
                                      : Orientation::Horizontal;
 
-    DrawText("FLEET DEPLOYMENT", (VIRTUAL_WIDTH - MeasureText("FLEET DEPLOYMENT", 30)) / 2, 35, 30, SKYBLUE);
+    drawTitleText("FLEET DEPLOYMENT", cx, 22, 36, 6.0f, COL_TEXT);
 
     std::optional<ShipType> currentType;
     if (m_pendingPlacements.size() < standardFleet.size())
@@ -968,11 +1196,10 @@ void GraphicalView::renderPlacement(const ClientState& state) {
         Ship tmp(*currentType, m_placementOrientation);
         std::string msg = "Place your ";
         msg += tmp.name();
-        msg += " (Length: " + std::to_string(tmp.length()) + "). [R] to rotate.";
-        DrawText(msg.c_str(), (VIRTUAL_WIDTH - MeasureText(msg.c_str(), 20)) / 2, 80, 20, YELLOW);
+        msg += "  (length " + std::to_string(tmp.length()) + ")   -   [R] rotate";
+        drawTC(msg.c_str(), cx, 78, 20, COL_WARN);
     } else {
-        const char* msg = "All ships placed! Click Confirm to send.";
-        DrawText(msg, (VIRTUAL_WIDTH - MeasureText(msg, 20)) / 2, 80, 20, GREEN);
+        drawTC("All ships placed! Press Confirm to send.", cx, 78, 20, COL_GOOD);
     }
 
     int gw = Board::SIZE * CELL_SIZE;
@@ -981,53 +1208,104 @@ void GraphicalView::renderPlacement(const ClientState& state) {
 
     drawLocalBoard(gx, gy, m_localBoard);
 
-    Vector2 mouse = getVirtualMousePosition();
-
+    // Ghost preview
     if (currentType) {
         Ship preview(*currentType, m_placementOrientation);
-        int hx = (int)(mouse.x - gx) / CELL_SIZE;
-        int hy = (int)(mouse.y - gy) / CELL_SIZE;
-        if (hx >= 0 && hx < Board::SIZE && hy >= 0 && hy < Board::SIZE) {
+        int hx = 0, hy = 0;
+        if (cellAt(mouse, gx, gy, CELL_SIZE, Board::SIZE, hx, hy)) {
             bool valid = m_localBoard.canPlaceShip(preview, {hx, hy});
-            Color ghost = valid ? Color{0, 220, 100, 120} : Color{220, 40, 40, 120};
+            Color ghost = valid ? Color{0, 220, 120, 140} : Color{235, 60, 60, 140};
             bool horiz = (m_placementOrientation == Orientation::Horizontal);
             for (int i = 0; i < preview.length(); ++i) {
-                int cx = horiz ? hx + i : hx;
-                int cy = horiz ? hy : hy + i;
-                if (cx < Board::SIZE && cy < Board::SIZE)
-                    DrawRectangle(gx + cx * CELL_SIZE, gy + cy * CELL_SIZE, CELL_SIZE, CELL_SIZE, ghost);
+                int px = horiz ? hx + i : hx, py = horiz ? hy : hy + i;
+                if (px < Board::SIZE && py < Board::SIZE) {
+                    Rectangle r{(float)(gx + px * CELL_SIZE + 2), (float)(gy + py * CELL_SIZE + 2), (float)CELL_SIZE - 4, (float)CELL_SIZE - 4};
+                    fillRounded(r, 6, ghost);
+                    strokeRounded(r, 6, 1.5f, WHITE);
+                }
             }
-            if (!m_showSettingsModal && !m_showExitConfirm && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && valid) {
+            if (inputOK && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && valid) {
                 auto ship = std::make_shared<Ship>(*currentType, m_placementOrientation);
                 m_localBoard.placeShip(ship, {hx, hy});
-                m_pendingPlacements.push_back({(int)*currentType, hx, hy,
-                                                   m_placementOrientation == Orientation::Horizontal ? 0 : 1});
+                m_pendingPlacements.push_back({(int)*currentType, hx, hy, m_placementOrientation == Orientation::Horizontal ? 0 : 1});
             }
         }
     }
 
-    Rectangle btnAuto{(float)(gx + gw + 30), (float)(gy + 50), 160.f, 40.f};
-    bool hovAuto = !m_showSettingsModal && !m_showExitConfirm && CheckCollisionPointRec(mouse, btnAuto);
-    drawButton(btnAuto, "Auto-Deploy", hovAuto);
-    if (hovAuto && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-        playClick();
-        randomizeLocalFleet();
-    }
+    // Fleet roster (left)
+    {
+        const float rowH = 54.0f;
+        Rectangle p{90.0f, (float)gy - 34.0f, 270.0f, 56.0f + rowH * (float)standardFleet.size()};
+        drawPanel(p, 14);
+        drawT("FLEET", p.x + 20, p.y + 16, 18, COL_ACCENT);
+        for (size_t i = 0; i < standardFleet.size(); ++i) {
+            Ship s(standardFleet[i], Orientation::Horizontal);
+            bool placed = (i < m_pendingPlacements.size()), current = (i == m_pendingPlacements.size());
+            float ry = p.y + 50.0f + rowH * (float)i;
 
-    if (m_pendingPlacements.size() == standardFleet.size()) {
-        Rectangle btnConf{(float)(gx + gw + 30), (float)(gy + 110), 160.f, 40.f};
-        bool hovConf = !m_showSettingsModal && !m_showExitConfirm && CheckCollisionPointRec(mouse, btnConf);
-        drawButton(btnConf, "Confirm", hovConf);
-        if (hovConf && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-            playClick();
-            if (m_owner && m_owner->sendPlacement(m_pendingPlacements))
-                m_placementSent = true;
+            if (current) {
+                fillRounded(Rectangle{p.x + 8, ry - 4, p.width - 16, rowH - 6}, 8, Fade(COL_ACCENT, 0.14f));
+                strokeRounded(Rectangle{p.x + 8, ry - 4, p.width - 16, rowH - 6}, 8, 1.5f, COL_ACCENT);
+            }
+            Color tc = placed ? COL_TEXT_DIM : COL_TEXT;
+            const std::string shipName(s.name());
+            drawT(shipName.c_str(), p.x + 20, ry + 2, 18, tc);
+            for (int k = 0; k < s.length(); ++k)
+                fillRounded(Rectangle{p.x + 20 + k * 17.0f, ry + 26, 15, 12}, 3,
+                            placed ? COL_GOOD : (current ? COL_ACCENT : Color{70, 92, 114, 255}));
+
+            if (placed) drawTR("DEPLOYED", p.x + p.width - 20, ry + 4, 14, COL_GOOD);
         }
     }
 
-    DrawText("Orientation: [R] to Rotate", gx, gy + gw + 25, 18, RAYWHITE);
-    DrawText(m_placementOrientation == Orientation::Horizontal ? "(Horizontal)" : "(Vertical)",
-             gx + 230, gy + gw + 25, 18, SKYBLUE);
+    // Command panel (right)
+    {
+        Rectangle p{(float)(gx + gw + 44), (float)gy - 34.0f, 230.0f, 272.0f};
+        drawPanel(p, 14);
+        drawT("COMMAND", p.x + 20, p.y + 16, 18, COL_ACCENT);
+
+        Rectangle btnAuto{p.x + 25, p.y + 54, 180, 44};
+        bool hovAuto = inputOK && CheckCollisionPointRec(mouse, btnAuto);
+        drawButton(btnAuto, "Auto-Deploy", hovAuto);
+        if (hovAuto && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+            playClick();
+            randomizeLocalFleet();
+        }
+
+        Rectangle btnClear{p.x + 25, p.y + 110, 180, 44};
+        bool hovClear = inputOK && CheckCollisionPointRec(mouse, btnClear);
+        drawButton(btnClear, "Clear", hovClear);
+        if (hovClear && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+            playClickMenu();
+            resetPlacementState();
+        }
+
+        if (m_pendingPlacements.size() == standardFleet.size()) {
+            Rectangle btnConf{p.x + 25, p.y + 182, 180, 50};
+            bool hovConf = inputOK && CheckCollisionPointRec(mouse, btnConf);
+            drawButton(btnConf, "Confirm", hovConf, ButtonStyle::Primary);
+            if (hovConf && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+                playClick();
+                if (m_owner && m_owner->sendPlacement(m_pendingPlacements))
+                    m_placementSent = true;
+            }
+        } else {
+            drawTC("Place all ships to confirm", p.x + p.width / 2.0f, p.y + 200, 15, COL_TEXT_DIM);
+        }
+    }
+
+    // Orientation pill
+    {
+        std::string o = std::string("[R] Rotate:  ") +
+                        (m_placementOrientation == Orientation::Horizontal ? "Horizontal" : "Vertical");
+        float w = textW(o.c_str(), 18) + 40.0f;
+        Rectangle pill{cx - w / 2.0f, (float)(gy + gw + 30), w, 36};
+        fillRounded(pill, 18, Fade(COL_ACCENT, 0.12f));
+        strokeRounded(pill, 18, 1.5f, COL_ACCENT);
+        drawTC(o.c_str(), cx, pill.y + 8, 18, COL_TEXT);
+    }
+
+    drawSettingsTriggerButton(40.0f, VIRTUAL_HEIGHT - 65.0f);
 }
 
 void GraphicalView::drawGrid(int startX, int startY, const std::vector<int>& cells, bool hideShips, bool isEnemy) {
@@ -1056,38 +1334,27 @@ void GraphicalView::drawGrid(int startX, int startY, const std::vector<int>& cel
 void GraphicalView::handleBoardClicks(int ex, int ey) {
     if (!IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) return;
 
-    Vector2 mouse = getVirtualMousePosition();
-    for (int y = 0; y < Board::SIZE; ++y) {
-        for (int x = 0; x < Board::SIZE; ++x) {
-            if (CheckCollisionPointRec(mouse, { (float)(ex + x * CELL_SIZE), (float)(ey + y * CELL_SIZE), (float)CELL_SIZE, (float)CELL_SIZE })) {
-                
-                if (m_abilityMode == AbilityMode::None) {
-                    if (m_owner) m_owner->sendShot(x, y);
-                }
-                // Toggle for sonar mode: allows user to deselect ability to avoid misfire
-                else if (m_abilityMode == AbilityMode::Sonar) {
-                    if (m_owner) 
-                        m_owner->sendAbility(static_cast<int>(Protocol::AbilityType::Sonar), x, y);
+    int x = 0, y = 0;
+    if (!cellAt(getVirtualMousePosition(), ex, ey, CELL_SIZE, Board::SIZE, x, y)) return;
 
-                    m_abilityMode = AbilityMode::None; // Exit targeting mode
-                } 
-                // Toggle for torpedo mode: allows user to deselect ability to avoid misfire
-                else if (m_abilityMode == AbilityMode::Torpedo) {
-                    if (m_owner) 
-                        m_owner->sendAbility(static_cast<int>(Protocol::AbilityType::Torpedo), x, y,(m_abilityOrientation == Orientation::Horizontal) ? 0 : 1);
-
-                    m_abilityMode = AbilityMode::None; // Exit targeting mode
-                }
-                // Toggle for BombingRun mode: allows user to deselect ability to avoid misfire
-                else if (m_abilityMode == AbilityMode::BombingRun) {
-                    if (m_owner) 
-                        m_owner->sendAbility(static_cast<int>(Protocol::AbilityType::BombingRun), x, y,(m_abilityOrientation == Orientation::Horizontal) ? 0 : 1);
-
-                    m_abilityMode = AbilityMode::None; // Exit targeting mode
-                }
-                return;
-            }
-        }
+    if (m_abilityMode == AbilityMode::None) {
+        if (m_owner) m_owner->sendShot(x, y);
+        AudioManager::instance().playSFX(SoundEffect::FireSalvo);
+    } 
+    // Toggle for sonar mode: allows user to deselect ability to avoid misfire
+    else if (m_abilityMode == AbilityMode::Sonar) {
+        if (m_owner) m_owner->sendAbility(static_cast<int>(Protocol::AbilityType::Sonar), x, y);
+        m_abilityMode = AbilityMode::None; // Exit targeting mode
+    } 
+    // Toggle for torpedo mode: allows user to deselect ability to avoid misfire
+    else if (m_abilityMode == AbilityMode::Torpedo) {
+        if (m_owner) m_owner->sendAbility(static_cast<int>(Protocol::AbilityType::Torpedo), x, y, (m_abilityOrientation == Orientation::Horizontal) ? 0 : 1);
+        m_abilityMode = AbilityMode::None; // Exit targeting mode
+    } 
+    // Toggle for BombingRun mode: allows user to deselect ability to avoid misfire
+    else if (m_abilityMode == AbilityMode::BombingRun) {
+        if (m_owner) m_owner->sendAbility(static_cast<int>(Protocol::AbilityType::BombingRun), x, y, (m_abilityOrientation == Orientation::Horizontal) ? 0 : 1);
+        m_abilityMode = AbilityMode::None; // Exit targeting mode
     }
 }
 
@@ -1372,15 +1639,27 @@ void GraphicalView::renderGame(const ClientState& state) {
 void GraphicalView::renderGameOver(const ClientState& state) {
     const bool won = (state.serverState == Protocol::UserState::Victory);
     const char* headline = won ? "VICTORY!" : "DEFEAT";
-    DrawText(headline, (VIRTUAL_WIDTH - MeasureText(headline, 72)) / 2,
-             VIRTUAL_HEIGHT / 2 - 80, 72, won ? GREEN : RED);
-    DrawText(state.statusMessage.c_str(),
-             (VIRTUAL_WIDTH - MeasureText(state.statusMessage.c_str(), 22)) / 2,
-             VIRTUAL_HEIGHT / 2 + 20, 22, RAYWHITE);
+    
+    const Color tone = won ? COL_GOOD : COL_BAD;
+    const float cx = VIRTUAL_WIDTH / 2.0f;
 
-    Rectangle btnMenu{(VIRTUAL_WIDTH - 200.f) / 2.f, VIRTUAL_HEIGHT / 2.f + 80.f, 200.f, 45.f};
+    // tinted glow behind the panel
+    for (int i = 0; i < 8; ++i)
+        DrawCircleV(Vector2{cx, VIRTUAL_HEIGHT / 2.0f}, 420.0f - i * 45.0f, Fade(tone, 0.015f));
+
+    Rectangle p{cx - 280, 140, 560, 360};
+    drawPanel(p, 20, COL_PANEL, tone);
+    fillRounded(Rectangle{cx - 60, p.y + 22, 120, 5}, 2.5f, tone);
+
+    drawTitleText(headline, cx, p.y + 60, 84, 12.0f, tone);
+
+    const char* msg = state.statusMessage.c_str();
+    float fs = textW(msg, 22) > p.width - 60 ? 17.0f : 22.0f;
+    drawTC(msg, cx, p.y + 180, fs, COL_TEXT);
+
+    Rectangle btnMenu{cx - 110.f, p.y + p.height - 90.f, 220.f, 50.f};
     bool hovMenu = CheckCollisionPointRec(getVirtualMousePosition(), btnMenu);
-    drawButton(btnMenu, "Back to Menu", hovMenu);
+    drawButton(btnMenu, "Back to Menu", hovMenu, ButtonStyle::Primary);
     if (hovMenu && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         playClickMenu();
         if (m_owner) m_owner->resetToMenu();
@@ -1392,10 +1671,5 @@ void GraphicalView::renderGameOver(const ClientState& state) {
 // renderDifficultyModal
 // renderRulesModal
 
-// randomizeLocalFleet
-// drawLocalBoard
-// renderPlacement
 // drawGrid
-// handleBoardClicks
 // renderGame
-// renderGameOver
