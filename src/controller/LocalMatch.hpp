@@ -12,6 +12,8 @@
 #include <optional>
 #include <vector>
 
+using Ms = std::chrono::milliseconds;
+
 /**
  * @brief Local single-device match against a bot opponent.
  */
@@ -20,8 +22,10 @@ class LocalMatch {
     /**
      * @brief Creates a local match with a designated human player index.
      * @param humanPlayerIdx Index of the human-controlled player.
+     * @param difficulty difficulty of bot player
+     * @param botDelay delay in milliseconds before bot attacks. set to `0` for no delay
      */
-    explicit LocalMatch(int humanPlayerIdx = 0, BotDifficulty difficulty = BotDifficulty::Hard);
+    explicit LocalMatch(int humanPlayerIdx = 0, BotDifficulty difficulty = BotDifficulty::Hard, Ms botDelay = Ms{1000});
 
     /**
      * @brief Starts the match and lets the bot place its fleet.
@@ -62,12 +66,12 @@ class LocalMatch {
 
   private:
     BattleshipEngine m_engine; ///< Core engine responsible for rules and boards.
-    BattleshipAI m_bot; ///< Bot AI used by the opposing player.
-    int m_humanIdx; ///< Player index controlled by the human.
-    int m_botIdx; ///< Player index controlled by the bot.
+    BattleshipAI m_bot;        ///< Bot AI used by the opposing player.
+    int m_humanIdx;            ///< Player index controlled by the human.
+    int m_botIdx;              ///< Player index controlled by the bot.
 
     std::chrono::steady_clock::time_point m_fireTime; ///< Time when the bot should fire next.
-    static constexpr int m_tickDelay = 1000; ///< Delay in milliseconds before bot attacks.
+    Ms m_botDelay;                                    ///< Delay in milliseconds before bot attacks.
 
     bool m_dirty{true}; ///< Whether a state update is pending.
 
