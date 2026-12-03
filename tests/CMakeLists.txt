@@ -8,8 +8,12 @@ set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(googletest)
 
 add_executable(unit_tests
-    test_app.cpp
-    test_board.cpp
+    test_app.cpp          # AppController
+    test_battleshipai.cpp # BattleshipAI
+    test_board.cpp        # Board
+    test_engine.cpp       # BattleshipEngine
+    test_protocol.cpp     # Protocol
+    test_sessions.cpp     # GameSession & LocalMatch
 )
 
 add_executable(integration_tests

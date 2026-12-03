@@ -10,7 +10,7 @@ Two players connect to a relay server, create or join a lobby with a short code,
 **Status:** 1v1 online play is working end to end. Single-player/AI and tactical abilities are not implemented yet (see Issues).
 
 ## Requirements
-CMake 3.20+, a C++20 compiler (GCC 11+ / Clang 14+). CMake downloads all requirements (Raylib, sockpp, glaze, GoogleTest) automatically.
+CMake 3.20+, a C++20 compiler (GCC 11+ / Clang 14+). CMake downloads all requirements (Raylib, sockpp, glaze, GoogleTest, Asio) automatically.
 
 Linux needs the usual X11/GL/audio dev packages:
 ```bash
