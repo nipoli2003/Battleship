@@ -20,7 +20,7 @@ class BattleshipEngine {
   public:
     /**
      * @brief Creates a fresh engine with default match state.
-     * @param boardSize Width/height of both players' boards
+     * @param boardSize Width/height of both players' boards.
      */
     explicit BattleshipEngine(int boardSize = Board::DEFAULT_SIZE);
 
