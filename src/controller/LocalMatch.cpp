@@ -68,6 +68,7 @@ void LocalMatch::tick() {
 
 bool LocalMatch::botFireOnce() {
     Coordinate target = m_bot.getNextShot();
+    // LOG_SRV_INFO("bot shoots at ", target.x, ",", target.y);
     if (!m_engine.fire(m_botIdx, target)) {
         LOG_SRV_WARN("bot tried to place illegal shot");
         return false; // target already tried; AI shouldn't do this
