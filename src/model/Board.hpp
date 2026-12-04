@@ -70,7 +70,6 @@ class Board {
     static constexpr int DEFAULT_SIZE = 10; ///< Standard board size in both dimensions.
     static constexpr int MIN_SIZE = 8;
     static constexpr int MAX_SIZE = 12;
-    static constexpr int SIZE = DEFAULT_SIZE; // temporary, so that the program compiles until every change is made 
 
     /**
      * @brief Creates an empty board.
