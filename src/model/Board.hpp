@@ -74,7 +74,7 @@ class Board {
 
     /**
      * @brief Creates an empty board.
-     * @param size of the board
+     * @param size of the board.
      */
     explicit Board(int size = DEFAULT_SIZE);
 
