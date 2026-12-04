@@ -1,18 +1,21 @@
 #include "model/Board.hpp"
 #include "helpers/Log.hpp"
+#include <stdexcept>
 
-Board::Board() {
+Board::Board(int size) : m_size(size){
+    if (size < MIN_SIZE || size > MAX_SIZE)
+        throw std::invalid_argument("Board size out of range");
     reset();
 }
 
 void Board::reset() {
-    m_grid.assign(SIZE, std::vector<CellState>(SIZE, CellState::Empty));
-    m_shipGrid.assign(SIZE, std::vector<std::shared_ptr<Ship>>(SIZE, nullptr));
+    m_grid.assign(m_size, std::vector<CellState>(m_size, CellState::Empty));
+    m_shipGrid.assign(m_size, std::vector<std::shared_ptr<Ship>>(m_size, nullptr));
     m_placedShips.clear();
 }
 
 bool Board::inBounds(int x, int y) const noexcept {
-    return x >= 0 && x < SIZE && y >= 0 && y < SIZE;
+    return x >= 0 && x < m_size && y >= 0 && y < m_size;
 }
 
 CellState Board::getCell(int x, int y) const {
@@ -138,8 +141,8 @@ FleetPlacement Board::generateRandomFleet(std::mt19937 &rng) {
 
             // Generate coordinates constrained to board limits based on orientation
             Ship testShip(type, orientation);
-            int maxX = (orientation == Orientation::Horizontal) ? (Board::SIZE - testShip.length()) : (Board::SIZE - 1);
-            int maxY = (orientation == Orientation::Vertical) ? (Board::SIZE - testShip.length()) : (Board::SIZE - 1);
+            int maxX = (orientation == Orientation::Horizontal) ? (m_size - testShip.length()) : (m_size - 1);
+            int maxY = (orientation == Orientation::Vertical) ? (m_size - testShip.length()) : (m_size - 1);
 
             std::uniform_int_distribution<int> xDist(0, maxX);
             std::uniform_int_distribution<int> yDist(0, maxY);

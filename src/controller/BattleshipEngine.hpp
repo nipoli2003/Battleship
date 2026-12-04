@@ -20,10 +20,13 @@ class BattleshipEngine {
   public:
     /**
      * @brief Creates a fresh engine with default match state.
+     * @param boardSize Width/height of both players' boards
      */
-    BattleshipEngine();
+    explicit BattleshipEngine(int boardSize = Board::DEFAULT_SIZE);
 
-    
+    /// @brief Board width/height used in this match
+    [[nodiscard]] int boardSize() const noexcept { return m_boards[0].size(); }
+
     void startNewGame();
 
     // Placement phase methods
