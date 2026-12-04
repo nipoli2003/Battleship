@@ -111,7 +111,6 @@ enum class AbilityType : int {
 
 inline constexpr int ABILITY_COUNT = 3;
 inline constexpr int START_CHARGES[ABILITY_COUNT] = {1, 1, 3};
-inline constexpr int TORPEDO_RANGE = 10; // SIZE = 10
 inline constexpr int BOMBINGRUN_RANGE = 3;
 
 /**
@@ -171,7 +170,7 @@ struct StateUpdate {
     std::string statusMessage;        ///< Human-readable status for the UI.
     std::vector<int> yourBoard;       ///< Board state visible to the player.
     std::vector<int> enemyBoard;      ///< Opponent board state visible to the player.
-    std::vector<int> ability_charges; // abilities left for the player
+    std::vector<int> ability_charges; ///< abilities left for the player
 
     std::vector<std::string> abilityLogs; // side panel helper for ability log
 
