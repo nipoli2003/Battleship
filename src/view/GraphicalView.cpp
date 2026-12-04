@@ -2,6 +2,8 @@
 #include "app/AppController.hpp"
 #include "app/AudioManager.hpp"
 #include "app/ClientState.hpp"
+#include "model/Board.hpp"
+#include "raylib.h"
 #include <algorithm>
 #include <cmath>
 #include <optional>
@@ -233,7 +235,7 @@ void GraphicalView::renderDifficultyModal() {
     DrawRectangle(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT, Color{0, 0, 0, 190});
 
     float modalW = 640.0f;
-    float modalH = 280.0f;
+    float modalH = 340.0f;
     float modalX = (VIRTUAL_WIDTH - modalW) / 2.0f;
     float modalY = (VIRTUAL_HEIGHT - modalH) / 2.0f;
     Rectangle modalRec{modalX, modalY, modalW, modalH};
@@ -260,8 +262,35 @@ void GraphicalView::renderDifficultyModal() {
             playClick();
             m_showDifficultyModal = false;
             if (m_owner)
-                m_owner->startLocalBotMatch(levels[i]);
+                m_owner->startLocalBotMatch(levels[i], m_selectedBoardSize);
             return;
+        }
+    }
+
+    // Board size selector
+    float selY = rowY + btnH + 30.0f;
+    float centerX = modalX + modalW / 2.0f;
+
+    Rectangle btnSmaller{centerX - 150.0f, selY, 40.0f, 40.0f};
+    Rectangle btnBigger {centerX + 110.0f, selY, 40.0f, 40.0f};
+
+    bool hovSmaller = CheckCollisionPointRec(mouse,btnSmaller);
+    bool hovBigger = CheckCollisionPointRec(mouse, btnBigger);
+    drawButton(btnSmaller, "<", hovSmaller);
+    drawButton(btnBigger, ">", hovBigger);
+
+    std::string size_text = "Board: " + std::to_string(m_selectedBoardSize) + " x "
+                                      + std::to_string(m_selectedBoardSize);
+    int textSize = 22;
+    DrawText(size_text.c_str(), (int)(centerX - MeasureText(size_text.c_str(), textSize) / 2.0f), 
+            (int)(selY + 9.0f), textSize, RAYWHITE);
+    if(acceptInput && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+        if (hovSmaller && m_selectedBoardSize > Board::MIN_SIZE) {
+            playClick();
+            --m_selectedBoardSize;
+        } else if (hovBigger && m_selectedBoardSize < Board::MAX_SIZE) {
+            playClick();
+            ++m_selectedBoardSize;
         }
     }
 

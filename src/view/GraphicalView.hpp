@@ -226,6 +226,7 @@ class GraphicalView : public IView {
 
     // --- Bot difficulty selection (main thread only) ---
     bool m_showDifficultyModal{false};
+    int m_selectedBoardSize{Board::DEFAULT_SIZE}; ///<Board size chosen in the bot match
     bool m_difficultyModalJustOpened{false}; // ignore the click that opened the modal
 
     // --- Lobby input (main thread only) ---
