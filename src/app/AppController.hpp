@@ -84,8 +84,9 @@ class AppController {
 
     /**
      * @brief Starts a local match against a bot.
+     * @param boardSize width/height of the board.
      */
-    void startLocalBotMatch(BotDifficulty difficulty);
+    void startLocalBotMatch(BotDifficulty difficulty, int boardSize = Board::DEFAULT_SIZE);
 
     /**
      * @brief Requests the app to shut down.

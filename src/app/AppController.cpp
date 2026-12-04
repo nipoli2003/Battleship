@@ -256,13 +256,13 @@ void AppController::setSFXVolume(int volume) {
     AudioManager::instance().setSFXVolume(volume / 100.0f);
 }
 
-void AppController::startLocalBotMatch(BotDifficulty difficulty) {
+void AppController::startLocalBotMatch(BotDifficulty difficulty, int boardSize) {
     if (m_net) {
         m_net->disconnect();
         m_net.reset();
     }
     m_mode = Mode::Local;
-    m_localMatch = std::make_unique<LocalMatch>(0, difficulty);
+    m_localMatch = std::make_unique<LocalMatch>(0, difficulty, boardSize);
     m_localMatch->start();
 
     const int music = m_state.musicVolume;
@@ -270,6 +270,7 @@ void AppController::startLocalBotMatch(BotDifficulty difficulty) {
     m_state = ClientState{};
     m_state.musicVolume = music;
     m_state.sfxVolume = sfx;
+    m_state.boardSize = boardSize;
     m_state.scene = AppScene::InGame;
     m_state.serverState = Protocol::UserState::PlacementPhase;
 
