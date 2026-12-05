@@ -143,7 +143,7 @@ void AppController::handleNetEvent(const Network::NetEvent& ev) {
             if (msg.success) {
                 switch (m_pendingAction) {
                 case PendingAction::CreateLobby:
-                    m_net->createLobby();
+                    m_net->createLobby(m_pendingBoardSize);
                     break;
                 case PendingAction::JoinLobby:
                     m_net->joinLobby(m_pendingCode);
@@ -161,12 +161,13 @@ void AppController::handleNetEvent(const Network::NetEvent& ev) {
     }, ev);
 }
 
-void AppController::connectAndCreate(const std::string& ip, int port) {
+void AppController::connectAndCreate(const std::string& ip, int port, int boardSize) {
     if (!m_net) m_net = std::make_unique<NetworkClient>();
 
     m_state.lobbySubState = LobbySubState::Connecting;
     m_state.lobbyError.clear();
     m_pendingAction = PendingAction::CreateLobby;
+    m_pendingBoardSize = boardSize;
     m_pendingCode.clear();
 
     m_net->connectAsync(ip, port);

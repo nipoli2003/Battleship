@@ -51,8 +51,9 @@ class AppController {
      * @brief Connects to a server and creates a new lobby.
      * @param ip Server address.
      * @param port Server port.
+     * @param boardSize Size of the board server receives.
      */
-    void connectAndCreate(const std::string& ip, int port);
+    void connectAndCreate(const std::string& ip, int port, int boardSize);
 
     /**
      * @brief Connects to a server and joins an existing lobby.
@@ -153,6 +154,7 @@ class AppController {
     GraphicalView m_view; ///< Main graphical UI object.
     PendingAction m_pendingAction{PendingAction::None}; ///< Deferred action after connect.
     std::string m_pendingCode; ///< Lobby code used by a queued join action.
+    int m_pendingBoardSize{Board::DEFAULT_SIZE}; ///< Board size used by a queued create action.
 };
 
 #endif
