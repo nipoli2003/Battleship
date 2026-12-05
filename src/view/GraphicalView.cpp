@@ -936,7 +936,7 @@ void GraphicalView::render(const ClientState& state) {
 
 // ------------------------------------------------------------------ Menu section renderers
 
-void GraphicalView::renderTitleScreen(const ClientState& state) {
+void GraphicalView::renderTitleScreen(const ClientState& /*state*/) {
     Vector2 mouse = getVirtualMousePosition();
     float time = static_cast<float>(GetTime());
     const float cx = VIRTUAL_WIDTH / 2.0f;
@@ -967,7 +967,7 @@ void GraphicalView::renderTitleScreen(const ClientState& state) {
     }
 }
 
-void GraphicalView::renderMainMenu(const ClientState& state) {
+void GraphicalView::renderMainMenu(const ClientState& /*state*/) {
     const float cx = VIRTUAL_WIDTH / 2.0f;
     drawTitleText("BATTLESHIP", cx, 62, 76, 10.0f, COL_TEXT);
     drawTrackedC("NAVAL COMBAT", cx, 150, 18, 8.0f, COL_ACCENT);
@@ -1038,7 +1038,7 @@ void GraphicalView::renderMainMenu(const ClientState& state) {
     if (m_showRulesModal) renderRulesModal();
 }
 
-void GraphicalView::renderLobbySetup(const ClientState& state) {
+void GraphicalView::renderLobbySetup(const ClientState& /*state*/) {
     const float cx = VIRTUAL_WIDTH / 2.0f;
     const char* heading = m_isCreating ? "CREATE LOBBY" : "JOIN LOBBY";
     drawTitleText(heading, cx, 62, 40, 6.0f, COL_TEXT);
@@ -1160,7 +1160,7 @@ void GraphicalView::drawLocalBoard(int startX, int startY, const Board& board) {
     drawGrid(startX, startY, cells, false, false);
 }
 
-void GraphicalView::renderPlacement(const ClientState& state) {
+void GraphicalView::renderPlacement(const ClientState& /*state*/) {
     const bool inputOK = !m_showSettingsModal && !m_showExitConfirm;
     const float cx = VIRTUAL_WIDTH / 2.0f;
     Vector2 mouse = getVirtualMousePosition();
@@ -1431,10 +1431,18 @@ void GraphicalView::renderGame(const ClientState& state) {
     const float t = static_cast<float>(GetTime());
     Vector2 mouse = getVirtualMousePosition();
 
-    const auto& status = state.statusMessage;
-
-    Color statusColor = (state.serverState == Protocol::UserState::YourTurn) ? GREEN : ORANGE;
-    DrawText(status.c_str(), (VIRTUAL_WIDTH - MeasureText(status.c_str(), 22)) / 2, 35, 22, statusColor);
+    // ---- status pill
+    {
+        const char* msg = state.statusMessage.c_str();
+        Color sc = myTurn ? COL_GOOD : COL_WARN;
+        float w = std::max(260.0f, textW(msg, 22) + 70.0f);
+        Rectangle pill{cx - w / 2.0f, 22, w, 42};
+        fillRounded(pill, 21, Fade(sc, 0.14f));
+        strokeRounded(pill, 21, 1.5f, sc);
+        float dotA = myTurn ? (0.5f + 0.5f * std::sin(t * 5.0f)) : 0.6f;
+        DrawCircleV(Vector2{pill.x + 22, pill.y + 21}, 5.0f, Fade(sc, 0.4f + 0.6f * dotA));
+        drawTC(msg, cx + 8, pill.y + 10, 22, sc);
+    }
 
     const int gw = Board::SIZE * CELL_SIZE;
     const int hgx = VIRTUAL_WIDTH / 2 - gw - 34;
@@ -1469,33 +1477,26 @@ void GraphicalView::renderGame(const ClientState& state) {
     }
 
     // --- ABILITY INPUT & UI ---
-    if (!m_showSettingsModal && !m_showExitConfirm && state.serverState == Protocol::UserState::YourTurn) {
+    if (inputOK && myTurn) {
         // Toggle Sonar
         if (IsKeyPressed(KEY_SPACE) && abilityAvailable(state, Protocol::AbilityType::Sonar)) {
             m_abilityMode = (m_abilityMode == AbilityMode::Sonar) ? AbilityMode::None : AbilityMode::Sonar;
             AudioManager::instance().playSFX(SoundEffect::Sonar);
         }
-
         // Toggle Torpedo
         if (IsKeyPressed(KEY_T) && abilityAvailable(state, Protocol::AbilityType::Torpedo)) {
             m_abilityMode = (m_abilityMode == AbilityMode::Torpedo) ? AbilityMode::None : AbilityMode::Torpedo;
             AudioManager::instance().playSFX(SoundEffect::ButtonClick);
         }
-        // Rotate Torpedo
-        if (m_abilityMode == AbilityMode::Torpedo && IsKeyPressed(KEY_R)) {
-            m_abilityOrientation = (m_abilityOrientation == Orientation::Horizontal) ? Orientation::Vertical : Orientation::Horizontal;
-        }
-
         // Toggle BombingRun
         if (IsKeyPressed(KEY_B) && abilityAvailable(state, Protocol::AbilityType::BombingRun)) {
             m_abilityMode = (m_abilityMode == AbilityMode::BombingRun) ? AbilityMode::None : AbilityMode::BombingRun;
             AudioManager::instance().playSFX(SoundEffect::BombingRun);
         }
-        // Rotate BombingRun (NEW)
-        if (m_abilityMode == AbilityMode::BombingRun && IsKeyPressed(KEY_R)) {
+        // Rotate abilities
+        if ((m_abilityMode == AbilityMode::Torpedo || m_abilityMode == AbilityMode::BombingRun) && IsKeyPressed(KEY_R)) {
             m_abilityOrientation = (m_abilityOrientation == Orientation::Horizontal) ? Orientation::Vertical : Orientation::Horizontal;
         }
-
         // Cancel
         if (IsKeyPressed(KEY_ESCAPE)) m_abilityMode = AbilityMode::None;
 
@@ -1503,189 +1504,136 @@ void GraphicalView::renderGame(const ClientState& state) {
         handleBoardClicks(egx, gy);
 
         // --- PREVIEW OVERLAYS ---
-        Vector2 mouse = getVirtualMousePosition();
-        int hx = (int)(mouse.x - egx) / CELL_SIZE;
-        int hy = (int)(mouse.y - gy) / CELL_SIZE;
-
-        if (hx >= 0 && hx < Board::SIZE && hy >= 0 && hy < Board::SIZE) {
+        int hx = 0, hy = 0;
+        if (cellAt(mouse, egx, gy, CELL_SIZE, Board::SIZE, hx, hy)) {
+            auto cellRect = [&](int cx2, int cy2) {
+                return Rectangle{(float)(egx + cx2 * CELL_SIZE), (float)(gy + cy2 * CELL_SIZE),
+                                 (float)CELL_SIZE, (float)CELL_SIZE};
+            };
             if (m_abilityMode == AbilityMode::Sonar) {
-                // Draw 3x3 Sonar Preview
-                for (int dy = -1; dy <= 1; ++dy) {
+                // 3x3 pattern
+                for (int dy = -1; dy <= 1; ++dy)
                     for (int dx = -1; dx <= 1; ++dx) {
-                        int cx = hx + dx, cy = hy + dy;
-                        if (cx >= 0 && cx < Board::SIZE && cy >= 0 && cy < Board::SIZE) {
-                            DrawRectangleLinesEx({(float)(egx + cx * CELL_SIZE), (float)(gy + cy * CELL_SIZE), 
-                                                  (float)CELL_SIZE, (float)CELL_SIZE}, 2, YELLOW);
+                        int px = hx + dx, py = hy + dy;
+                        if (px >= 0 && px < Board::SIZE && py >= 0 && py < Board::SIZE) {
+                            DrawRectangleRec(cellRect(px, py), Fade(COL_WARN, 0.18f));
+                            DrawRectangleLinesEx(cellRect(px, py), 2, COL_WARN);
                         }
                     }
-                }
             } else if (m_abilityMode == AbilityMode::Torpedo) {
-                // Draw Torpedo Line Preview (Full Row/Column)
+                // full line/column pattern
                 for (int i = 0; i < Board::SIZE; ++i) {
-                    int drawX = (m_abilityOrientation == Orientation::Horizontal) ? i : hx;
-                    int drawY = (m_abilityOrientation == Orientation::Vertical) ? i : hy;
-                    
-                    DrawRectangleLinesEx(
-                        {(float)(egx + drawX * CELL_SIZE), (float)(gy + drawY * CELL_SIZE), 
-                         (float)CELL_SIZE, (float)CELL_SIZE}, 
-                        2, RED
-                    );
+                    int px = (m_abilityOrientation == Orientation::Horizontal) ? i : hx;
+                    int py = (m_abilityOrientation == Orientation::Vertical) ? i : hy;
+                    DrawRectangleRec(cellRect(px, py), Fade(COL_BAD, 0.16f));
+                    DrawRectangleLinesEx(cellRect(px, py), 2, COL_BAD);
                 }
             } else if (m_abilityMode == AbilityMode::BombingRun) {
-                // Draw 3x1 Bombing Run Preview
+                // 3x1 pattern
                 for (int i = 0; i < 3; ++i) {
-                    int drawX = (m_abilityOrientation == Orientation::Horizontal) ? hx + i : hx;
-                    int drawY = (m_abilityOrientation == Orientation::Vertical) ? hy + i : hy;
-
-                    // Ensure the 3-cell strike zone stays within the board
-                    if (drawX >= 0 && drawX < Board::SIZE && drawY >= 0 && drawY < Board::SIZE) {
-                        Rectangle cell = {
-                            (float)(egx + drawX * CELL_SIZE), 
-                            (float)(gy + drawY * CELL_SIZE), 
-                            (float)CELL_SIZE, 
-                            (float)CELL_SIZE
-                        };
-                        
-                        // Draw a translucent orange fill and a solid outline
-                        DrawRectangleRec(cell, Fade(ORANGE, 0.2f));
-                        DrawRectangleLinesEx(cell, 2, ORANGE);
+                    int px = (m_abilityOrientation == Orientation::Horizontal) ? hx + i : hx;
+                    int py = (m_abilityOrientation == Orientation::Vertical) ? hy + i : hy;
+                    if (px >= 0 && px < Board::SIZE && py >= 0 && py < Board::SIZE) {
+                        DrawRectangleRec(cellRect(px, py), Fade(ORANGE, 0.25f));
+                        DrawRectangleLinesEx(cellRect(px, py), 2, ORANGE);
                     }
                 }
             }
         }
-    } else if (state.serverState != Protocol::UserState::YourTurn) {
+    } else if (!myTurn) {
         m_abilityMode = AbilityMode::None; // Reset if turn ends
     }
 
     // --- ABILITY BAR ---
-    int barY = gy + gw + 30;
-    float btnW = 160.0f;
-    float btnH = 40.0f;
-    float gap = 20.0f;
-    
-    float totalW = (btnW * 3) + (gap * 2);
-    float startX = (VIRTUAL_WIDTH - totalW) / 2.0f;
+    const int barY = gy + gw + 28;
+    const float cardW = 190.0f, cardH = 60.0f, gap = 20.0f;
+    const float totalW = cardW * 3 + gap * 2;
+    const float startX = (VIRTUAL_WIDTH - totalW) / 2.0f;
 
     // Helper to check if a ship is still alive on the board (not hit/sunk)
     auto isShipAlive = [&](CellState shipCell) {
-        for (int val : state.yourBoard) {
-            if (val == static_cast<int>(shipCell)) return true;
-        }
+        for (int val : state.yourBoard) if (val == static_cast<int>(shipCell)) return true;
         return false;
     };
+    auto abilityCard = [&](Rectangle r, const char* name, const char* hotkey, int charges, bool shipAlive,
+                           const char* shipName, bool avail, bool active, Color accent) -> bool {
+        bool hovered = inputOK && avail && myTurn && CheckCollisionPointRec(mouse, r);
+        bool disabled = !avail;
 
-    bool destroyerAlive = isShipAlive(CellState::Destroyer);
-    bool submarineAlive = isShipAlive(CellState::Submarine);
-    bool carrierAlive = isShipAlive(CellState::Carrier);
-    
-    // ================= SONAR =================
-    Rectangle btnSonar{startX, (float)barY, btnW, btnH};
-    bool hovSonar = !m_showSettingsModal && CheckCollisionPointRec(getVirtualMousePosition(), btnSonar);
-    
-    int sonarCharges = static_cast<int>(state.abilityCharges.size()) > 0 ? state.abilityCharges[0] : 0;
-    bool sonarAvail = abilityAvailable(state, Protocol::AbilityType::Sonar);
-    bool sonarActive = (m_abilityMode == AbilityMode::Sonar);
-    
-    // Draw Button
-    const char* sonarText = sonarActive ? "Cancel Sonar" : "[SPACE] Sonar";
-    drawButton(btnSonar, sonarText, hovSonar);
-    
-    // Draw Subtext (Sunk > Used > Remaining)
-    std::string sonarSub = "";
-    Color sonarSubColor = LIGHTGRAY;
-    if (!destroyerAlive) {
-        sonarSub = "Destroyer Sunk";
-        sonarSubColor = RED;
-        DrawRectangleLinesEx(btnSonar, 2, RED);
-    } else if (sonarCharges == 0) {
-        sonarSub = "Used";
-        sonarSubColor = DARKGRAY;
-        DrawRectangleLinesEx(btnSonar, 2, DARKGRAY);
-    } else {
-        sonarSub = "Remaining: " + std::to_string(sonarCharges);
-    }
-    DrawText(sonarSub.c_str(), (int)(btnSonar.x + (btnSonar.width - MeasureText(sonarSub.c_str(), 16)) / 2), barY + btnH + 5, 16, sonarSubColor);
+        Color fill = active ? mixColor(Color{15, 29, 45, 255}, accent, 0.30f)
+                            : (hovered ? Color{28, 52, 76, 255} : Color{15, 29, 45, 255});
+        fillRounded(Rectangle{r.x, r.y + 4, r.width, r.height}, 12, Color{0, 0, 0, 90});
+        fillRounded(r, 12, fill);
+        Color edge = disabled ? Color{45, 60, 76, 255} : (active || hovered ? accent : Fade(accent, 0.55f));
+        strokeRounded(r, 12, active ? 2.5f : 1.5f, edge);
 
-    if (hovSonar && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && sonarAvail && state.serverState == Protocol::UserState::YourTurn) {
+        // hotkey badge
+        float bw = std::max(26.0f, textW(hotkey, 14) + 14.0f);
+        Rectangle badge{r.x + 12, r.y + 12, bw, 22};
+        fillRounded(badge, 6, disabled ? Color{30, 42, 56, 255} : Fade(accent, 0.25f));
+        drawTC(hotkey, badge.x + bw / 2.0f, badge.y + 4, 14, disabled ? COL_TEXT_DIM : COL_TEXT);
+
+        std::string title = active ? std::string("Cancel ") + name : name;
+        drawT(title.c_str(), badge.x + bw + 10, r.y + 12, 19, disabled ? COL_TEXT_DIM : COL_TEXT);
+
+        std::string sub;
+        Color subC = COL_TEXT_DIM;
+        if (!shipAlive) {
+            sub = std::string(shipName) + " sunk";
+            subC = COL_BAD;
+        } else if (charges <= 0) {
+            sub = "Used";
+        } else {
+            sub = "Charges: " + std::to_string(charges);
+            subC = accent;
+        }
+        drawT(sub.c_str(), r.x + 14, r.y + 37, 16, subC);
+
+        return hovered && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+    };
+
+    const int sonarCharges = static_cast<int>(state.abilityCharges.size()) > 0 ? state.abilityCharges[0] : 0;
+    const int torpCharges = static_cast<int>(state.abilityCharges.size()) > 1 ? state.abilityCharges[1] : 0;
+    const int bombCharges = static_cast<int>(state.abilityCharges.size()) > 2 ? state.abilityCharges[2] : 0;
+    const bool sonarActive = (m_abilityMode == AbilityMode::Sonar);
+    const bool torpActive = (m_abilityMode == AbilityMode::Torpedo);
+    const bool bombActive = (m_abilityMode == AbilityMode::BombingRun);
+    
+    if (abilityCard(Rectangle{startX, (float)barY, cardW, cardH}, "Sonar", "SPACE", sonarCharges,
+                    isShipAlive(CellState::Destroyer), "Destroyer",
+                    abilityAvailable(state, Protocol::AbilityType::Sonar), sonarActive, COL_WARN)) {
         m_abilityMode = sonarActive ? AbilityMode::None : AbilityMode::Sonar;
         AudioManager::instance().playSFX(SoundEffect::ButtonClick);
     }
-
-    // ================= TORPEDO =================
-    Rectangle btnTorpedo{startX + btnW + gap, (float)barY, btnW, btnH};
-    bool hovTorpedo = !m_showSettingsModal && CheckCollisionPointRec(getVirtualMousePosition(), btnTorpedo);
-    
-    int torpCharges = static_cast<int>(state.abilityCharges.size()) > 1 ? state.abilityCharges[1] : 0;
-    bool torpAvail = abilityAvailable(state, Protocol::AbilityType::Torpedo);
-    bool torpActive = (m_abilityMode == AbilityMode::Torpedo);
-    
-    // Draw Button
-    const char* torpText = torpActive ? "Cancel Torpedo" : "[T] Torpedo";
-    drawButton(btnTorpedo, torpText, hovTorpedo);
-    
-    // Draw Subtext (Sunk > Used > Remaining)
-    std::string torpSub = "";
-    Color torpSubColor = LIGHTGRAY;
-    if (!submarineAlive) {
-        torpSub = "Submarine Sunk";
-        torpSubColor = RED;
-        DrawRectangleLinesEx(btnTorpedo, 2, RED);
-    } else if (torpCharges == 0) {
-        torpSub = "Used";
-        torpSubColor = DARKGRAY;
-        DrawRectangleLinesEx(btnTorpedo, 2, DARKGRAY);
-    } else {
-        torpSub = "Remaining: " + std::to_string(torpCharges);
-    }
-    DrawText(torpSub.c_str(), (int)(btnTorpedo.x + (btnTorpedo.width - MeasureText(torpSub.c_str(), 16)) / 2), barY + btnH + 5, 16, torpSubColor);
-
-    if (hovTorpedo && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && torpAvail && state.serverState == Protocol::UserState::YourTurn) {
+    if (abilityCard(Rectangle{startX + cardW + gap, (float)barY, cardW, cardH}, "Torpedo", "T", torpCharges,
+                    isShipAlive(CellState::Submarine), "Submarine",
+                    abilityAvailable(state, Protocol::AbilityType::Torpedo), torpActive, COL_BAD)) {
         m_abilityMode = torpActive ? AbilityMode::None : AbilityMode::Torpedo;
         AudioManager::instance().playSFX(SoundEffect::ButtonClick);
     }
-
-    // ================= BOMBING RUN =================
-    Rectangle btnBomb{startX + (btnW + gap) * 2, (float)barY, btnW, btnH};
-    bool hovBomb = !m_showSettingsModal && CheckCollisionPointRec(getVirtualMousePosition(), btnBomb);
-    
-    int bombCharges = static_cast<int>(state.abilityCharges.size()) > 2 ? state.abilityCharges[2] : 0;
-    bool bombAvail = abilityAvailable(state, Protocol::AbilityType::BombingRun);
-    bool bombActive = (m_abilityMode == AbilityMode::BombingRun);
-    
-    // Draw Button
-    const char* bombText = bombActive ? "Cancel Bombing" : "[B] Bombing";
-    drawButton(btnBomb, bombText, hovBomb);
-    
-    // Draw Subtext (Sunk > Used > Remaining)
-    std::string bombSub = "";
-    Color bombSubColor = LIGHTGRAY;
-    if (!carrierAlive) {
-        bombSub = "Carrier Sunk";
-        bombSubColor = RED;
-        DrawRectangleLinesEx(btnBomb, 2, RED);
-    } else if (bombCharges == 0) {
-        bombSub = "Used";
-        bombSubColor = DARKGRAY;
-        DrawRectangleLinesEx(btnBomb, 2, DARKGRAY);
-    } else {
-        bombSub = "Remaining: " + std::to_string(bombCharges);
-    }
-    DrawText(bombSub.c_str(), (int)(btnBomb.x + (btnBomb.width - MeasureText(bombSub.c_str(), 16)) / 2), barY + btnH + 5, 16, bombSubColor);
-
-    if (hovBomb && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && bombAvail && state.serverState == Protocol::UserState::YourTurn) {
+    if (abilityCard(Rectangle{startX + (cardW + gap) * 2, (float)barY, cardW, cardH}, "Bombing", "B", bombCharges,
+                    isShipAlive(CellState::Carrier), "Carrier",
+                    abilityAvailable(state, Protocol::AbilityType::BombingRun), bombActive, ORANGE)) {
         m_abilityMode = bombActive ? AbilityMode::None : AbilityMode::BombingRun;
         AudioManager::instance().playSFX(SoundEffect::ButtonClick);
     }
 
-    // Orientation Indicator
+    // orientation indicator
     if (torpActive || bombActive) {
         const char* rotStr = (m_abilityOrientation == Orientation::Horizontal) ? "[R] Horizontal" : "[R] Vertical";
-        DrawText(rotStr, startX + totalW + 20, barY + 10, 18, SKYBLUE);
+        float w = textW(rotStr, 17) + 30.0f;
+        Rectangle pill{startX + totalW + 24, barY + (cardH - 34) / 2.0f, w, 34};
+        fillRounded(pill, 17, Fade(COL_ACCENT, 0.12f));
+        strokeRounded(pill, 17, 1.5f, COL_ACCENT);
+        drawTC(rotStr, pill.x + w / 2.0f, pill.y + 8, 17, COL_TEXT);
     }
 
-    // --- MENU BUTTON ---
+    drawTC("Click enemy waters to fire   |   SPACE / T / B: abilities   |   R: rotate   |   ESC: cancel",
+           cx, VIRTUAL_HEIGHT - 28, 15, COL_TEXT_DIM);
+
+    // --- MENU BUTTON
     Rectangle btnLeave{20.f, 20.f, 100.f, 35.f};
-    bool hovLeave = !m_showSettingsModal && !m_showExitConfirm && CheckCollisionPointRec(getVirtualMousePosition(), btnLeave);
+    bool hovLeave = inputOK && CheckCollisionPointRec(mouse, btnLeave);
     drawButton(btnLeave, "< Menu", hovLeave);
     if (hovLeave && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         playClick();
@@ -1727,5 +1675,3 @@ void GraphicalView::renderGameOver(const ClientState& state) {
 // functions left to improve:
 // renderDifficultyModal
 // renderRulesModal
-
-// renderGame
