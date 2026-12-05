@@ -35,7 +35,6 @@ namespace {
     // Drop any .ttf (e.g. Rajdhani, Orbitron, Exo 2) at one of these paths.
     Font g_font{};
     bool g_fontLoaded = false;
-
     Font uiFont() { 
         return g_fontLoaded ? g_font : GetFontDefault(); 
     }
@@ -43,6 +42,7 @@ namespace {
         return g_fontLoaded ? size * 0.04f : size / 10.0f; 
     }
 
+    // ---- in game text ---------------------------------------------------
     float textW(const char* t, float size) {
         return MeasureTextEx(uiFont(), t, size, spacingFor(size)).x;
     }
@@ -78,6 +78,44 @@ namespace {
         drawTrackedC(t, cx + 0, y + 0, size, tracking, c);
     }
 
+    // Word-wrapped text. Returns the y coordinate just below the last line drawn.
+    float drawWrapped(const char* text, float x, float y, float maxW, float size, float lineH, Color c) {
+        std::string src(text);
+        src.push_back(' ');
+        std::string line, word;
+        for (char ch : src) {
+            if (ch != ' ') {
+                word.push_back(ch);
+                continue;
+            }
+            if (word.empty()) continue;
+            std::string trial = line.empty() ? word : line + " " + word;
+            if (!line.empty() && textW(trial.c_str(), size) > maxW) {
+                drawT(line.c_str(), x, y, size, c);
+                y += lineH;
+                line = word;
+            } else {
+                line = trial;
+            }
+            word.clear();
+        }
+        if (!line.empty()) {
+            drawT(line.c_str(), x, y, size, c);
+            y += lineH;
+        }
+        return y;
+    }
+
+    // Mouse -> board cell, with correct handling of negative offsets.
+    bool cellAt(Vector2 m, int ox, int oy, int cell, int size, int& cx, int& cy) {
+        int x = static_cast<int>(std::floor((m.x - ox) / cell));
+        int y = static_cast<int>(std::floor((m.y - oy) / cell));
+        if (x < 0 || y < 0 || x >= size || y >= size) return false;
+        cx = x;
+        cy = y;
+        return true;
+    }
+
     // ---- shapes --------------------------------------------------------
     float roundnessFor(Rectangle r, float radius) {
         return std::clamp(2.0f * radius / std::max(1.0f, std::min(r.width, r.height)), 0.0f, 1.0f);
@@ -104,27 +142,24 @@ namespace {
         tri(a, b, c, k);
         tri(a, c, d, k);
     }
-
     static inline Vector2 pt(float x, float waterY, float s, float px, float py) {
         return (Vector2){x + px * s, waterY + py * s};
     }
-
     static inline void rect(float x, float waterY, float s, float rx, float ry, float rw, float rh, Color c) {
         DrawRectangleRec((Rectangle){x + rx * s, waterY + ry * s, rw * s, rh * s}, c);
     }
 
+    // ---- Main UI elements -----------------------------------------------
     void drawPanel(Rectangle r, float radius = 14.0f, Color fill = COL_PANEL, Color edge = COL_PANEL_EDGE) {
         fillRounded(Rectangle{r.x, r.y + 6, r.width, r.height}, radius, Color{0, 0, 0, 90}); // shadow
         fillRounded(r, radius, fill);
         strokeRounded(r, radius, 1.5f, edge);
     }
-
     void drawSpinner(Vector2 c, float r, float t, Color col) {
         DrawRing(c, r - 4.0f, r, 0, 360, 48, Fade(col, 0.18f));
         float a = std::fmod(t * 300.0f, 360.0f);
         DrawRing(c, r - 4.0f, r, a, a + 100.0f, 24, col);
     }
-
     void drawGear(Vector2 c, float r, Color col) {
         // 8 teeth
         for (int i = 0; i < 8; ++i) {
@@ -133,7 +168,6 @@ namespace {
         }
         DrawRing(c, r * 0.38f, r * 0.85f, 0, 360, 24, col);
     }
-
     // Waving ensign. (fx, fy) = top of the flag pole, the flag streams to the left.
     void drawFlag(float fx, float fy, float s, float t, Color col) {
         float w1 = std::sin(t * 7.0f) * 1.3f, w2 = std::sin(t * 7.0f + 0.9f) * 1.3f;
@@ -142,8 +176,6 @@ namespace {
         tri(a, b, c, col);
         tri(a, c, d, col);
     }
-
-    // ---------------------------------------------------------------------
     // Destroyer / frigate. Length 228.
     void drawWarship(float x, float waterY, float s, Color col, float t) {
         const Color light = mixColor(col, WHITE, 0.22f);
@@ -197,8 +229,6 @@ namespace {
         drawFlag(x + 3 * s, waterY - 36 * s, s, t, Fade(COL_BAD, 0.85f));
         DrawCircleV(pt(x, waterY, s, 227, -28), 1.3f * s, COL_ACCENT);
     }
-
-    // ---------------------------------------------------------------------
     // Aircraft carrier. Length 272.
     void drawCarrier(float x, float waterY, float s, Color col, float t) {
         const Color light = mixColor(col, WHITE, 0.22f);
@@ -264,8 +294,6 @@ namespace {
         drawFlag(x + 3 * s, waterY - 34 * s, s, t, Fade(COL_BAD, 0.85f));
         DrawCircleV(pt(x + 6, waterY, s, 268, -24.5f), 1.3f * s, COL_ACCENT);
     }
-
-    // ---------------------------------------------------------------------
     // Submarine, surfaced. Length 180.
     void drawSubmarine(float x, float waterY, float s, Color col, float t) {
         const Color light = mixColor(col, WHITE, 0.22f);
@@ -329,8 +357,6 @@ namespace {
         if (fmodf(t, 2.0f) < 0.12f) 
             DrawCircleV(pt(x, waterY, s, 100, -50.5f), 1.4f * s, Fade(WHITE, 0.9f));
     }
-    
-    // ---------------------------------------------------------------------
     // Jet formations and solos
     void drawAircraft(float x, float y, float s, Color col, float t = 0.0f) {
         auto P = [&](float px, float py) { return Vector2{x + px * s, y + py * s}; };
@@ -388,7 +414,6 @@ namespace {
             DrawCircleV(P(-22, -21), 1.6f * s, WHITE);
         }
     }
-
     /**
      * @brief Custom rendering function for ocean art with 3 different types of ships subject to a bobbing effect in the waves
      * 
@@ -503,16 +528,6 @@ namespace {
             float cx = b.x + 14 + (text.empty() ? 0.0f : textW(text.c_str(), fs)) + 3.0f;
             DrawRectangleRec(Rectangle{cx, b.y + 9, 2, b.height - 18}, COL_ACCENT);
         }
-    }
-
-    // Mouse -> board cell, with correct handling of negative offsets.
-    bool cellAt(Vector2 m, int ox, int oy, int cell, int size, int& cx, int& cy) {
-        int x = static_cast<int>(std::floor((m.x - ox) / cell));
-        int y = static_cast<int>(std::floor((m.y - oy) / cell));
-        if (x < 0 || y < 0 || x >= size || y >= size) return false;
-        cx = x;
-        cy = y;
-        return true;
     }
 } // namespace
 
@@ -745,31 +760,95 @@ void GraphicalView::renderExitConfirmModal() {
 }
 
 void GraphicalView::renderRulesModal() {
-    DrawRectangle(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT, Color{0, 0, 0, 190});
-    Rectangle r{150, 60, 900, 580};
-    DrawRectangleRec(r, Color{20, 32, 45, 255});
-    DrawRectangleLinesEx(r, 2, SKYBLUE);
+    DrawRectangle(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT, Color{2, 6, 12, 200});
 
-    static const char* lines[] = {
-        "RULES",
-        "- Place 5 ships: Carrier(5) Battleship(4) Cruiser(3) Submarine(3) Destroyer(2).",
-        "- Click the enemy grid to fire. Hit = fire again, Miss = opponent's turn.",
-        "- Sink the whole enemy fleet to win.",
-        "",
-        "TACTICAL ABILITIES (using one ends your turn; lost if its ship is sunk)",
-        "- Sonar (Destroyer, 1x): counts ships in a 3x3 area.",
-        "- Torpedo (Submarine, 1x): runs along a row/column, stops at first ship. R rotates.",
-        "- Bombing Run (Carrier, 3x): hits 3 cells in a line.",
+    Rectangle r{150, 60, 900, 580};
+    drawPanel(r, 16, Color{15, 28, 43, 255}, COL_ACCENT);
+
+    const float cx = r.x + r.width / 2.0f;
+    const float left = r.x + 40.0f;
+    const float inner = r.width - 80.0f;
+
+    drawTitleText("HOW TO PLAY", cx, r.y + 20, 30, 6.0f, COL_TEXT);
+    DrawRectangleRec(Rectangle{left, r.y + 66, inner, 1}, Fade(COL_ACCENT, 0.35f));
+
+    // ---- the battle
+    drawT("THE BATTLE", left, r.y + 84, 15, COL_ACCENT);
+    static const char* battle[] = {
+        "Place your fleet on the grid, then fire on the enemy waters in turns.",
+        "Click a cell on the enemy grid to fire. A hit lets you fire again, a miss passes the turn.",
+        "Sink the whole enemy fleet to win.",
     };
-    float y = r.y + 30;
-    for (const char* l : lines) {
-        DrawText(l, (int)r.x + 30, (int)y, 20, RAYWHITE);
-        y += 40;
+    float y = r.y + 110;
+    for (const char* line : battle) {
+        DrawPoly(Vector2{left + 5.0f, y + 10.0f}, 4, 5.0f, 45.0f, COL_ACCENT);
+        y = drawWrapped(line, left + 22.0f, y, inner - 22.0f, 18, 24, COL_TEXT) + 6.0f;
     }
 
-    Rectangle btnClose{r.x + (r.width - 160) / 2, r.y + r.height - 65, 160, 40};
+    // ---- fleet overview (built from the real fleet definition)
+    y += 8.0f;
+    drawT("YOUR FLEET", left, y, 15, COL_ACCENT);
+    y += 26.0f;
+    {
+        struct Item { std::string label; int len; float w; };
+        std::vector<Item> items;
+        const float cellW = 18.0f, gapX = 34.0f;
+        float total = -gapX;
+        for (size_t i = 0; i < standardFleet.size(); ++i) {
+            Ship s(standardFleet[i], Orientation::Horizontal);
+            std::string label = std::string(s.name()) + " (" + std::to_string(s.length()) + ")";
+            float w = std::max(s.length() * cellW, textW(label.c_str(), 14));
+            items.push_back({label, s.length(), w});
+            total += w + gapX;
+        }
+        float fx = cx - total / 2.0f;
+        for (const Item& it : items) {
+            float sx = fx + (it.w - it.len * cellW) / 2.0f;
+            for (int k = 0; k < it.len; ++k) {
+                Rectangle c{sx + k * cellW, y, cellW - 3.0f, 14.0f};
+                fillRounded(c, 4, Color{104, 126, 148, 255});
+                fillRounded(Rectangle{c.x + 2, c.y + 2, c.width - 4, 3}, 1.5f, Fade(WHITE, 0.16f));
+            }
+            drawTC(it.label.c_str(), fx + it.w / 2.0f, y + 22.0f, 14, COL_TEXT_DIM);
+            fx += it.w + gapX;
+        }
+        y += 56.0f;
+    }
+
+    // ---- tactical abilities
+    drawT("TACTICAL ABILITIES", left, y, 15, COL_ACCENT);
+    drawTR("Using one ends your turn. It is lost when its ship is sunk.", r.x + r.width - 40.0f, y, 15, COL_TEXT_DIM);
+    y += 30.0f;
+
+    struct Ability { const char* name; const char* key; const char* ship; const char* desc; Color col; };
+    static const Ability abilities[3] = {
+        {"Sonar", "SPACE", "Destroyer  -  1 use", "Counts the enemy ships hiding in a 3x3 area around the target.", COL_WARN},
+        {"Torpedo", "T", "Submarine  -  1 use", "Runs along a row or column and stops at the first ship. R rotates.", COL_BAD},
+        {"Bombing Run", "B", "Carrier  -  3 uses", "Hits 3 cells in a line. R rotates.", ORANGE},
+    };
+    const float gap = 20.0f;
+    const float cardW = (inner - 2 * gap) / 3.0f;
+    const float cardH = std::max(120.0f, (r.y + r.height - 76.0f) - y);
+    for (int i = 0; i < 3; ++i) {
+        const Ability& a = abilities[i];
+        Rectangle c{left + i * (cardW + gap), y, cardW, cardH};
+        fillRounded(c, 12, Color{11, 22, 36, 255});
+        strokeRounded(c, 12, 1.5f, Fade(a.col, 0.7f));
+
+        drawT(a.name, c.x + 16, c.y + 14, 22, a.col);
+        float bw = std::max(26.0f, textW(a.key, 13) + 14.0f);
+        Rectangle badge{c.x + c.width - 16 - bw, c.y + 16, bw, 22};
+        fillRounded(badge, 6, Fade(a.col, 0.25f));
+        drawTC(a.key, badge.x + bw / 2.0f, badge.y + 4, 13, COL_TEXT);
+
+        drawT(a.ship, c.x + 16, c.y + 46, 15, COL_TEXT_DIM);
+        DrawRectangleRec(Rectangle{c.x + 16, c.y + 72, c.width - 32, 1}, Fade(a.col, 0.3f));
+        drawWrapped(a.desc, c.x + 16, c.y + 84, c.width - 32, 16, 22, COL_TEXT);
+    }
+
+    Rectangle btnClose{cx - 80.0f, r.y + r.height - 60.0f, 160.0f, 40.0f};
     bool hov = CheckCollisionPointRec(getVirtualMousePosition(), btnClose);
-    drawButton(btnClose, "Close", hov);
+    drawButton(btnClose, "Close", hov, ButtonStyle::Primary);
     if ((hov && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) || IsKeyPressed(KEY_ESCAPE)) {
         playClickQuit();
         m_showRulesModal = false;
@@ -783,42 +862,64 @@ void GraphicalView::renderDifficultyModal() {
     const bool acceptInput = !m_difficultyModalJustOpened;
     m_difficultyModalJustOpened = false;
 
-    DrawRectangle(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT, Color{0, 0, 0, 190});
+    DrawRectangle(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT, Color{2, 6, 12, 200});
 
-    float modalW = 640.0f;
-    float modalH = 280.0f;
-    float modalX = (VIRTUAL_WIDTH - modalW) / 2.0f;
-    float modalY = (VIRTUAL_HEIGHT - modalH) / 2.0f;
-    Rectangle modalRec{modalX, modalY, modalW, modalH};
+    const float modalW = 700.0f, modalH = 380.0f;
+    const float modalX = (VIRTUAL_WIDTH - modalW) / 2.0f;
+    const float modalY = (VIRTUAL_HEIGHT - modalH) / 2.0f;
+    const float cx = VIRTUAL_WIDTH / 2.0f;
+    drawPanel(Rectangle{modalX, modalY, modalW, modalH}, 16, Color{15, 28, 43, 255}, COL_ACCENT);
 
-    DrawRectangleRec(modalRec, Color{20, 32, 45, 255});
-    DrawRectangleLinesEx(modalRec, 2, SKYBLUE);
+    drawTitleText("SELECT DIFFICULTY", cx, modalY + 24, 30, 5.0f, COL_TEXT);
+    drawTC("Choose your opponent", cx, modalY + 68, 17, COL_TEXT_DIM);
+    DrawRectangleRec(Rectangle{modalX + 40, modalY + 98, modalW - 80, 1}, Fade(COL_ACCENT, 0.35f));
 
-    const char* title = "Select difficulty";
-    int titleSize = 28;
-    DrawText(title, (int)(modalX + (modalW - MeasureText(title, titleSize)) / 2.0f), (int)(modalY + 30.0f), titleSize, RAYWHITE);
+    struct Level { const char* name; const char* tagline; Color col; BotDifficulty diff; int pips; };
+    const Level levels[3] = {
+        {"Easy", "A relaxed game", COL_GOOD, BotDifficulty::Easy, 1},
+        {"Medium", "A balanced challenge", COL_WARN, BotDifficulty::Medium, 2},
+        {"Hard", "No mercy", COL_BAD, BotDifficulty::Hard, 3},
+    };
 
-    const char* labels[3] = {"Easy", "Medium", "Hard"};
-    const BotDifficulty levels[3] = {BotDifficulty::Easy, BotDifficulty::Medium, BotDifficulty::Hard};
-    float btnW = 170.0f, btnH = 70.0f, gap = 25.0f;
-    float rowW = 3 * btnW + 2 * gap;
-    float rowX = modalX + (modalW - rowW) / 2.0f;
-    float rowY = modalY + 90.0f;
+    const float cardW = 200.0f, cardH = 170.0f, gap = 20.0f;
+    const float rowW = 3 * cardW + 2 * gap;
+    const float rowX = modalX + (modalW - rowW) / 2.0f;
+    const float rowY = modalY + 118.0f;
 
     for (int i = 0; i < 3; ++i) {
-        Rectangle btn{rowX + i * (btnW + gap), rowY, btnW, btnH};
-        bool hov = CheckCollisionPointRec(mouse, btn);
-        drawButton(btn, labels[i], hov);
+        const Level& lv = levels[i];
+        Rectangle base{rowX + i * (cardW + gap), rowY, cardW, cardH};
+        bool hov = acceptInput && CheckCollisionPointRec(mouse, base);
+
+        Rectangle c = base;
+        if (hov) c.y -= 3.0f;
+
+        fillRounded(Rectangle{base.x, base.y + 5, base.width, base.height}, 12, Color{0, 0, 0, 90});
+        fillRounded(c, 12, hov ? mixColor(Color{11, 22, 36, 255}, lv.col, 0.22f) : Color{11, 22, 36, 255});
+        strokeRounded(c, 12, hov ? 2.5f : 1.5f, hov ? lv.col : Fade(lv.col, 0.55f));
+
+        const float mx = c.x + c.width / 2.0f;
+        drawTC(lv.name, mx, c.y + 24, 28, COL_TEXT);
+
+        // threat level pips
+        for (int k = 0; k < 3; ++k) {
+            Vector2 p{mx + (k - 1) * 24.0f, c.y + 80.0f};
+            DrawCircleV(p, 7.0f, k < lv.pips ? lv.col : Color{35, 52, 70, 255});
+        }
+
+        DrawRectangleRec(Rectangle{c.x + 24, c.y + 104, c.width - 48, 1}, Fade(lv.col, 0.3f));
+        drawTC(lv.tagline, mx, c.y + 124, 16, COL_TEXT_DIM);
+
         if (acceptInput && hov && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
             playClick();
             m_showDifficultyModal = false;
             if (m_owner)
-                m_owner->startLocalBotMatch(levels[i]);
+                m_owner->startLocalBotMatch(lv.diff);
             return;
         }
     }
 
-    Rectangle btnBack{modalX + (modalW - 140.0f) / 2.0f, modalY + modalH - 70.0f, 140.0f, 40.0f};
+    Rectangle btnBack{cx - 70.0f, modalY + modalH - 62.0f, 140.0f, 40.0f};
     bool hovBack = CheckCollisionPointRec(mouse, btnBack);
     drawButton(btnBack, "Back", hovBack);
     if (acceptInput && ((hovBack && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) || IsKeyPressed(KEY_ESCAPE))) {
@@ -1026,10 +1127,11 @@ void GraphicalView::renderMainMenu(const ClientState& /*state*/) {
         // "How to Play" link, same style as Settings, placed to its right
         Rectangle rulesBounds{180.0f, VIRTUAL_HEIGHT - 65.0f, 140.0f, 30.0f};
         bool hovRules = CheckCollisionPointRec(mouse, rulesBounds);
-        Color c = hovRules ? SKYBLUE : LIGHTGRAY;
-        DrawCircleLines(rulesBounds.x + 12.0f, rulesBounds.y + 15.0f, 9.0f, c);
-        DrawText("?", rulesBounds.x + 8.0f, rulesBounds.y + 7.0f, 16, c);
-        DrawText("How to Play", rulesBounds.x + 28.0f, rulesBounds.y + 6.0f, 18, c);
+        if (hovRules) fillRounded(rulesBounds, 15, Fade(COL_ACCENT, 0.12f));
+        Color c = hovRules ? COL_ACCENT : COL_TEXT_DIM;
+        DrawRing(Vector2{rulesBounds.x + 16.0f, rulesBounds.y + 15.0f}, 8.0f, 9.5f, 0, 360, 24, c);
+        drawTC("?", rulesBounds.x + 16.0f, rulesBounds.y + 7.0f, 14, c);
+        drawT("How to Play", rulesBounds.x + 36.0f, rulesBounds.y + 5.0f, 18, c);
         if (hovRules && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
             playClick();
             m_showRulesModal = true;
@@ -1573,7 +1675,7 @@ void GraphicalView::renderGame(const ClientState& state) {
         fillRounded(badge, 6, disabled ? Color{30, 42, 56, 255} : Fade(accent, 0.25f));
         drawTC(hotkey, badge.x + bw / 2.0f, badge.y + 4, 14, disabled ? COL_TEXT_DIM : COL_TEXT);
 
-        std::string title = active ? std::string("Cancel ") + name : name;
+        std::string title = active ? std::string("Cancel") : name;
         drawT(title.c_str(), badge.x + bw + 10, r.y + 12, 19, disabled ? COL_TEXT_DIM : COL_TEXT);
 
         std::string sub;
