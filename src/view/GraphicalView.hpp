@@ -197,7 +197,7 @@ class GraphicalView : public IView {
      * @param enemyStartX Left edge of the enemy board.
      * @param enemyStartY Top edge of the enemy board.
      */
-    void handleBoardClicks(int enemyStartX, int enemyStartY);
+    void handleBoardClicks(int enemyStartX, int enemyStartY, const std::vector<int>& enemyBoard);
 
     /**
      * @brief Resets the state used for placing ships.
