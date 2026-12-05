@@ -154,6 +154,14 @@ class GraphicalView : public IView {
     void renderDifficultyModal();
 
     /**
+     * @brief Draws the board size selector and updates the selected board size.
+     * @param centerX  Horizontal center of the selector.
+     * @param y Top edge of the selector.
+     * @param acceptInput Whether a click is accepted.
+     */
+    void drawBoardSizeSelector(float centerX, float y, bool acceptInput);
+
+    /**
      * @brief Draws the settings trigger button.
      * @param x X position.
      * @param y Y position.

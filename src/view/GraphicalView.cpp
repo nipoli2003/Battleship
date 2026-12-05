@@ -267,9 +267,23 @@ void GraphicalView::renderDifficultyModal() {
         }
     }
 
-    // Board size selector
-    float selY = rowY + btnH + 30.0f;
-    float centerX = modalX + modalW / 2.0f;
+    // board size selector
+    drawBoardSizeSelector(modalX + modalW / 2.0f, rowY + btnH + 30.0f, acceptInput);
+
+     Rectangle btnBack{modalX + (modalW - 140.0f) / 2.0f, modalY + modalH - 70.0f, 140.0f, 40.0f};
+    bool hovBack = CheckCollisionPointRec(mouse, btnBack);
+    drawButton(btnBack, "Back", hovBack);
+    if (acceptInput && ((hovBack && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) || IsKeyPressed(KEY_ESCAPE))) {
+        playClick();
+        m_showDifficultyModal = false;
+    }
+    
+}
+
+void GraphicalView::drawBoardSizeSelector(float centerX, float y, bool acceptInput) {
+
+    Vector2 mouse = getVirtualMousePosition();
+    float selY = y;
 
     Rectangle btnSmaller{centerX - 150.0f, selY, 40.0f, 40.0f};
     Rectangle btnBigger {centerX + 110.0f, selY, 40.0f, 40.0f};
@@ -292,14 +306,6 @@ void GraphicalView::renderDifficultyModal() {
             playClick();
             ++m_selectedBoardSize;
         }
-    }
-
-    Rectangle btnBack{modalX + (modalW - 140.0f) / 2.0f, modalY + modalH - 70.0f, 140.0f, 40.0f};
-    bool hovBack = CheckCollisionPointRec(mouse, btnBack);
-    drawButton(btnBack, "Back", hovBack);
-    if (acceptInput && ((hovBack && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) || IsKeyPressed(KEY_ESCAPE))) {
-        playClick();
-        m_showDifficultyModal = false;
     }
 }
 
@@ -556,6 +562,9 @@ void GraphicalView::renderLobbySetup(const ClientState& state) {
         if (codeSel && !m_showSettingsModal)
             handleTextInput(m_codeInput, 6);
         nextY += 80.f;
+    } else {
+        drawBoardSizeSelector(VIRTUAL_WIDTH / 2.0f, nextY, !m_showSettingsModal);
+        nextY += 70.f;
     }
 
     Rectangle btnConn{(VIRTUAL_WIDTH - 220.f) / 2.f, nextY + 20.f, 220.f, 45.f};
@@ -565,7 +574,7 @@ void GraphicalView::renderLobbySetup(const ClientState& state) {
         playClick();
         if (m_owner) {
             if (m_isCreating)
-                m_owner->connectAndCreate(m_ipInput, 9000);
+                m_owner->connectAndCreate(m_ipInput, 9000, m_selectedBoardSize);
             else
                 m_owner->connectAndJoin(m_ipInput, 9000, m_codeInput);
         }
