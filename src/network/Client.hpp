@@ -65,8 +65,9 @@ class NetworkClient {
     // Lobby
     /**
      * @brief Requests creation of a new lobby on the server.
+     * @param boardsize Width/height of the boards in the lobby.
      */
-    void createLobby();
+    void createLobby(int boardSize);
 
     /**
      * @brief Joins an existing lobby using its access code.
