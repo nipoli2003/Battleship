@@ -1,5 +1,6 @@
 #include "network/Server.hpp"
 #include "helpers/Log.hpp"
+#include "model/Protocol.hpp"
 #include <iostream>
 #include <istream>
 #include <random>
@@ -150,7 +151,11 @@ void GameServer::handle_request(ClientPtr c, const std::string &line) {
     }
 
     if (type == Protocol::CREATE_LOBBY) {
-        handle_create(c);
+        auto msg = Protocol::from_json<Protocol::CreateLobby>(line);
+        if (msg.boardSize < Board::MIN_SIZE || msg.boardSize > Board::MAX_SIZE)
+            send_line(c, Protocol::to_json(Protocol::LobbyError{
+                         .error = "Board size must be between 8 and 12"}));
+        handle_create(c, msg.boardSize);
     } else if (type == Protocol::JOIN_LOBBY) {
         auto msg = Protocol::from_json<Protocol::JoinLobby>(line);
         handle_join(c, msg.code);
@@ -160,7 +165,7 @@ void GameServer::handle_request(ClientPtr c, const std::string &line) {
     }
 }
 
-void GameServer::handle_create(ClientPtr c) {
+void GameServer::handle_create(ClientPtr c, int boardSize) {
     std::string code;
     do {
         code = make_code();
@@ -168,10 +173,11 @@ void GameServer::handle_create(ClientPtr c) {
 
     c->state = Client::State::InLobby;
     c->lobby_code = code;
+    c->boardSize = boardSize;
     m_registry[code] = c;
 
     send_line(c, Protocol::to_json(Protocol::LobbyCode{.code = code}));
-    LOG_SRV_INFO("[+] Lobby created: ", code);
+    LOG_SRV_INFO("[+] Lobby created: ", code, " (", boardSize, "x", boardSize, ")");
 
     c->lobby_timer = std::make_unique<asio::steady_timer>(m_ioc);
     c->lobby_timer->expires_after(std::chrono::seconds(m_lobby_ttl));
@@ -233,7 +239,7 @@ void GameServer::handle_lobby_message(ClientPtr c, const std::string &line) {
 }
 
 void GameServer::start_session(ClientPtr p0, ClientPtr p1) {
-    auto s = std::make_shared<Session>(m_ioc);
+    auto s = std::make_shared<Session>(m_ioc, p0->boardSize);
     s->id = m_next_session_id++;
     s->clients[0] = p0;
     s->clients[1] = p1;
