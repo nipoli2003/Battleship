@@ -168,6 +168,7 @@ struct StateUpdate {
     UserState state;                  ///< The player's current match state.
     int turnNumber{};                 ///< Current turn counter.
     std::string statusMessage;        ///< Human-readable status for the UI.
+    int boardSize{10};                ///< Width/height of both boards.
     std::vector<int> yourBoard;       ///< Board state visible to the player.
     std::vector<int> enemyBoard;      ///< Opponent board state visible to the player.
     std::vector<int> ability_charges; ///< abilities left for the player
