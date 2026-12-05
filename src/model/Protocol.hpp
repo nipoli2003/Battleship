@@ -63,6 +63,7 @@ inline MsgType peek_type(const std::string &json) {
  */
 struct CreateLobby {
     MsgType type{CREATE_LOBBY}; ///< Message type identifier.
+    int boardSize{10};          ///< Requested width/height of the boards.
 };
 
 /**
@@ -104,9 +105,9 @@ struct FireShot {
  * @brief Supported special abilities.
  */
 enum class AbilityType : int {
-    Sonar = 0,     // Destroyer
-    Torpedo = 1,   // Submarine
-    BombingRun = 2 // Carrier
+    Sonar = 0,     // Destroyer.
+    Torpedo = 1,   // Submarine.
+    BombingRun = 2 // Carrier.
 };
 
 inline constexpr int ABILITY_COUNT = 3;
@@ -121,7 +122,7 @@ struct UseAbility {
     int abilityType{};         ///< Ability encoded as a Protocol::AbilityType value.
     int x{};                   ///< Target column.
     int y{};                   ///< Target row.
-    int orientation{0};        // 0 = Horizontal, 1 = Vertical
+    int orientation{0};        // 0 = Horizontal, 1 = Vertical.
 };
 
 /**
@@ -137,7 +138,7 @@ struct LobbyCode {
  */
 struct LobbyJoined {
     MsgType type{LOBBY_JOINED};
-    int playerIdx{-1}; // 0 or 1, assigned by the server
+    int playerIdx{-1}; // 0 or 1, assigned by the server.
 };
 
 /**
