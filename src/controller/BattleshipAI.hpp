@@ -6,7 +6,6 @@
 #pragma once
 
 #include "model/Board.hpp"
-#include <array>
 #include <optional>
 #include <random>
 #include <vector>
@@ -39,8 +38,9 @@ class BattleshipAI {
   public:
     /**
      * @brief Seeds the random generator from the steady clock and resets the AI state.
+     * @param boardSize Width/height of the board AI plays on.
      */
-    BattleshipAI();
+    explicit BattleshipAI(int boardSize = Board::DEFAULT_SIZE);
 
     /**
      * @brief Generates a legal placement for the AI's fleet during match setup.
@@ -81,8 +81,9 @@ class BattleshipAI {
   private:
     std::mt19937 m_rng;
     std::vector<ShipType> m_remainingShips;
-    std::array<std::array<CellKnowledge, Board::SIZE>, Board::SIZE> m_knowledge{};
-    std::array<std::array<int, Board::SIZE>, Board::SIZE> m_score{};
+    int m_size;
+    std::vector<std::vector<CellKnowledge>> m_knowledge;
+    std::vector<std::vector<int>> m_score;
     int m_maxScore{0};
     double m_threshold{1.0}; ///< Fraction of the best score a cell needs to be a shot candidate (1.0 = best cells only).
 
@@ -112,9 +113,9 @@ class BattleshipAI {
 
     // grid helpers
     [[nodiscard]] std::vector<Coordinate> findCellsByKnowledge(CellKnowledge value) const;
-    [[nodiscard]] static std::vector<Coordinate> getNeighbors(Coordinate center);
+    [[nodiscard]] std::vector<Coordinate> getNeighbors(Coordinate center) const;
     /** @brief Returns the unknown orthogonal neighbours of the given hits (may contain duplicates). */
     [[nodiscard]] std::vector<Coordinate> getUnknownNeighborsOfHits(const std::vector<Coordinate> &hits) const;
-    [[nodiscard]] static bool inBounds(int x, int y) noexcept;
-    [[nodiscard]] static bool inBounds(Coordinate c) noexcept;
+    [[nodiscard]] bool inBounds(int x, int y) const noexcept;
+    [[nodiscard]] bool inBounds(Coordinate c) const noexcept;
 };

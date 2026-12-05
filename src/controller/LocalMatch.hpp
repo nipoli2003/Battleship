@@ -20,8 +20,10 @@ class LocalMatch {
     /**
      * @brief Creates a local match with a designated human player index.
      * @param humanPlayerIdx Index of the human-controlled player.
+     * @param difficulty difficulty of the bot.
+     * @param boardSize width/height of the board.
      */
-    explicit LocalMatch(int humanPlayerIdx = 0, BotDifficulty difficulty = BotDifficulty::Hard);
+    explicit LocalMatch(int humanPlayerIdx = 0, BotDifficulty difficulty = BotDifficulty::Hard, int boardSize = Board::DEFAULT_SIZE);
 
     /**
      * @brief Starts the match and lets the bot place its fleet.

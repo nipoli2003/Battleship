@@ -67,12 +67,18 @@ using FleetPlacement = std::vector<std::pair<ShipType, std::pair<Coordinate, Ori
  */
 class Board {
   public:
-    static constexpr int SIZE = 10; ///< Standard board size in both dimensions.
+    static constexpr int DEFAULT_SIZE = 10; ///< Standard board size in both dimensions.
+    static constexpr int MIN_SIZE = 8;
+    static constexpr int MAX_SIZE = 12;
 
     /**
      * @brief Creates an empty board.
+     * @param size of the board.
      */
-    Board();
+    explicit Board(int size = DEFAULT_SIZE);
+
+    /// @brief width and size of the board
+    [[nodiscard]] int size() const noexcept { return m_size; }
 
     /**
      * @brief Reads the state of a board cell.
@@ -153,6 +159,8 @@ class Board {
      * @return true if the coordinate is valid.
      */
     [[nodiscard]] bool inBounds(int x, int y) const noexcept;
+
+    int m_size; ///< width and height of the board
 
     std::vector<std::vector<CellState>> m_grid; ///< Cell-by-cell board state.
     std::vector<std::vector<std::shared_ptr<Ship>>> m_shipGrid; ///< Ship reference at each cell.

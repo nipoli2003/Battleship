@@ -10,6 +10,7 @@ FetchContent_MakeAvailable(googletest)
 add_executable(unit_tests
     test_app.cpp
     test_board.cpp
+    test_ai.cpp
 )
 
 add_executable(integration_tests
