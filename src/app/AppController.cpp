@@ -108,6 +108,7 @@ void AppController::handleNetEvent(const Network::NetEvent& ev) {
             const bool firstUpdate = !hadPriorState;
             m_state.serverState    = msg.state;
             m_state.statusMessage  = msg.statusMessage;
+            m_state.boardSize      = msg.boardSize;
             m_state.yourBoard      = msg.yourBoard;
             m_state.enemyBoard     = msg.enemyBoard;
             m_state.abilityCharges = msg.ability_charges;

@@ -185,6 +185,7 @@ Protocol::StateUpdate BattleshipEngine::buildPlayerSnapshot(int playerIdx) const
     }
 
     const int n = boardSize();
+    out.boardSize = n;
 
     out.yourBoard.reserve(n * n);
     out.enemyBoard.reserve(n * n);
