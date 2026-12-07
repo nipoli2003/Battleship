@@ -42,7 +42,7 @@ std::optional<std::pair<Protocol::StateUpdate, Protocol::StateUpdate>>
 startSession(NetworkClient &alice, NetworkClient &bob,
              const std::vector<Protocol::ShipPlacement> &alicePlacement,
              const std::vector<Protocol::ShipPlacement> &bobPlacement) {
-    alice.createLobby();
+    alice.createLobby(Board::DEFAULT_SIZE);
     auto event = waitForEvent(alice);
     if (!event || !std::holds_alternative<Protocol::LobbyCode>(*event))
         return std::nullopt;
@@ -247,7 +247,7 @@ TEST(GameTest, CreatesAndJoinsLobby) {
     NetworkClient alice, bob;
     ASSERT_TRUE(alice.connect("127.0.0.1", PORT));
     ASSERT_TRUE(bob.connect("127.0.0.1", PORT));
-    alice.createLobby();
+    alice.createLobby(Board::DEFAULT_SIZE);
     auto created = waitForEvent(alice);
     ASSERT_TRUE(created.has_value());
     ASSERT_TRUE(std::holds_alternative<Protocol::LobbyCode>(*created));
@@ -265,7 +265,7 @@ TEST(GameTest, PlacesShipsAndStartsPlaying) {
     NetworkClient alice, bob;
     ASSERT_TRUE(alice.connect("127.0.0.1", PORT));
     ASSERT_TRUE(bob.connect("127.0.0.1", PORT));
-    alice.createLobby();
+    alice.createLobby(Board::DEFAULT_SIZE);
     auto created = waitForEvent(alice);
     ASSERT_TRUE(created.has_value());
     bob.joinLobby(std::get<Protocol::LobbyCode>(*created).code);
@@ -293,7 +293,7 @@ TEST(GameTest, UsesSpecialAbilityDuringGame) {
     NetworkClient alice, bob;
     ASSERT_TRUE(alice.connect("127.0.0.1", PORT));
     ASSERT_TRUE(bob.connect("127.0.0.1", PORT));
-    alice.createLobby();
+    alice.createLobby(Board::DEFAULT_SIZE);
     auto created = waitForEvent(alice);
     ASSERT_TRUE(created.has_value());
     bob.joinLobby(std::get<Protocol::LobbyCode>(*created).code);
@@ -325,7 +325,7 @@ TEST(GameTest, CompletesRandomNetworkGame) {
     NetworkClient alice, bob;
     ASSERT_TRUE(alice.connect("127.0.0.1", PORT));
     ASSERT_TRUE(bob.connect("127.0.0.1", PORT));
-    alice.createLobby();
+    alice.createLobby(Board::DEFAULT_SIZE);
     auto created = waitForEvent(alice);
     ASSERT_TRUE(created.has_value());
     bob.joinLobby(std::get<Protocol::LobbyCode>(*created).code);

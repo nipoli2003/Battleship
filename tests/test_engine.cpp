@@ -34,7 +34,7 @@ void forceTurn(BattleshipEngine &e, int playerIdx) {
 
 // Read a cell out of the flattened protocol board (row-major, y * SIZE + x).
 CellState cellAt(const std::vector<int> &board, int x, int y) {
-    return static_cast<CellState>(board[y * Board::SIZE + x]);
+    return static_cast<CellState>(board[y * Board::DEFAULT_SIZE + x]);
 }
 
 // Place the same random fleet for both players and finish placement, so the
@@ -176,7 +176,7 @@ TEST(EngineTest, FireOutOfBoundsReturnsFalse) {
 
     forceTurn(e, 0);
     EXPECT_FALSE(e.fire(0, {-1, 0}));
-    EXPECT_FALSE(e.fire(0, {Board::SIZE, 0}));
+    EXPECT_FALSE(e.fire(0, {e.boardSize(), 0}));
 }
 
 TEST(EngineTest, SinkReportsSunkResult) {

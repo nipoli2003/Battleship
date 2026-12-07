@@ -28,9 +28,9 @@ TEST(AITest, GetNextShotInBounds) {
     for (int i = 0; i < 20; ++i) {
         Coordinate c = ai.getNextShot();
         EXPECT_GE(c.x, 0);
-        EXPECT_LT(c.x, Board::SIZE);
+        EXPECT_LT(c.x, Board::DEFAULT_SIZE);
         EXPECT_GE(c.y, 0);
-        EXPECT_LT(c.y, Board::SIZE);
+        EXPECT_LT(c.y, Board::DEFAULT_SIZE);
     }
 }
 
@@ -55,6 +55,28 @@ TEST(AITest, AllShotsAreUniqueAcrossManyShots) {
     }
 }
 
+TEST(AITest, ShootEveryCellOfLargeEmptyBoardOnce){
+    const int n = 12;
+    BattleshipAI ai(12);
+    std::set<std::pair<int, int>> shot;
+
+    for (int i = 0; i < n * n; ++i) {
+        Coordinate c = ai.getNextShot();
+
+        ASSERT_GE(c.x, 0);
+        ASSERT_GE(c.y, 0);
+        ASSERT_LT(c.x, n);
+        ASSERT_LT(c.y, n);
+
+        // Always hit a new cell that was not in the set
+        ASSERT_TRUE(shot.insert({c.x, c.y}).second);
+
+        ai.recordShotResult(c, AttackResult::Miss, std::nullopt);
+    }
+
+    EXPECT_EQ(shot.size(), static_cast<size_t>(n * n));
+}
+
 TEST(AITest, ResetAllowsAllShotsAgain) {
     BattleshipAI ai;
     // Fire 5 shots
@@ -68,9 +90,9 @@ TEST(AITest, ResetAllowsAllShotsAgain) {
     // After reset the AI works normally and returns valid cells
     Coordinate c = ai.getNextShot();
     EXPECT_GE(c.x, 0);
-    EXPECT_LT(c.x, Board::SIZE);
+    EXPECT_LT(c.x, Board::DEFAULT_SIZE);
     EXPECT_GE(c.y, 0);
-    EXPECT_LT(c.y, Board::SIZE);
+    EXPECT_LT(c.y, Board::DEFAULT_SIZE);
 }
 
 TEST(AITest, SetDifficultyDoesNotThrow) {
@@ -88,5 +110,5 @@ TEST(AITest, HandlesSunkResultGracefully) {
     // Subsequent shots must still be valid
     Coordinate c = ai.getNextShot();
     EXPECT_GE(c.x, 0);
-    EXPECT_LT(c.x, Board::SIZE);
+    EXPECT_LT(c.x, Board::DEFAULT_SIZE);
 }
