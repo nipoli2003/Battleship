@@ -36,3 +36,10 @@ target_link_libraries(integration_tests PRIVATE
 include(GoogleTest)
 gtest_discover_tests(unit_tests)
 gtest_discover_tests(integration_tests)
+
+if(ENABLE_COVERAGE)
+    add_custom_target(coverage
+        DEPENDS unit_tests integration_tests
+        COMMENT "Building coverage-instrumented test binaries"
+    )
+endif()

@@ -10,3 +10,7 @@ compile_commands.json
 !.vscode/tasks.json
 !.vscode/launch.json
 .VSCodeCounter
+
+# coverage report
+build-coverage/
+coverage.html
