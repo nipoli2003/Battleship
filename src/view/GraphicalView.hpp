@@ -72,13 +72,17 @@ class GraphicalView : public IView {
      */
     [[nodiscard]] Vector2 getVirtualMousePosition() const;
 
+    /// Visual style of a button.
+    enum class ButtonStyle { Primary, Secondary, Danger };
+
     /**
      * @brief Draws a button with hover styling.
      * @param bounds Button bounds in screen coordinates.
      * @param text Button label.
      * @param hovered Whether the mouse is currently over the button.
+     * @param style Color scheme of the buttons
      */
-    void drawButton(Rectangle bounds, const char* text, bool hovered);
+    void drawButton(Rectangle bounds, const char* text, bool hovered, ButtonStyle style = ButtonStyle::Secondary);
 
     /**
      * @brief Handles text input for a UI field.
@@ -203,7 +207,7 @@ class GraphicalView : public IView {
      * @param enemyStartY Top edge of the enemy board.
      * @param n Width/height of the board.
      */
-    void handleBoardClicks(int enemyStartX, int enemyStartY, int n);
+    void handleBoardClicks(int enemyStartX, int enemyStartY, int n, const std::vector<int>& enemyBoard);
 
     /**
      * @brief Resets the state used for placing ships.
@@ -240,6 +244,12 @@ class GraphicalView : public IView {
     int m_selectedBoardSize{Board::DEFAULT_SIZE}; ///<Board size chosen in the bot match
     bool m_difficultyModalJustOpened{false}; // ignore the click that opened the modal
 
+    // --- Rules modal (main thread only) ---
+    bool m_showRulesModal{false};
+    // Renders the rules modal dialog.
+    void renderRulesModal();
+  
+
     // --- Lobby input (main thread only) ---
     bool m_isCreating{true}; ///< Whether the user is creating a lobby.
     std::string m_ipInput{"127.0.0.1"}; ///< Default IP address entry.
@@ -258,9 +268,8 @@ class GraphicalView : public IView {
     static constexpr int VIRTUAL_WIDTH = 1200; ///< Base virtual width for UI scaling.
     static constexpr int VIRTUAL_HEIGHT = 700; ///< Base virtual height for UI scaling.
     static constexpr int BOARD_PIXELS = 350; ///< Grid width/height in pixels
-
-    /// @brief Pixel size of one cell for an n * n board
-    [[nodiscard]] static int cellSize(int n) {return BOARD_PIXELS / n; }
+    static constexpr int SUPERSAMPLE = 2; ///< Render-target oversampling factor (anti-aliasing).
+    [[nodiscard]] static int cellSize(int n) { return BOARD_PIXELS / n; }
     RenderTexture2D m_target{}; ///< Render target used for resolution scaling.
 
     int m_windowedWidth{VIRTUAL_WIDTH}; ///< Current window width in windowed mode.

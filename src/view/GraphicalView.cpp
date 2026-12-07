@@ -11,6 +11,528 @@
 #include <string>
 #include <thread>
 
+// =====================================================================
+//  Visual theme + small drawing toolkit (file-local)
+// =====================================================================
+namespace {
+
+    // ---- palette -------------------------------------------------------
+    constexpr Color COL_BG_TOP{8, 18, 32, 255};
+    constexpr Color COL_BG_BOT{3, 8, 16, 255};
+    constexpr Color COL_PANEL{15, 29, 45, 238};
+    constexpr Color COL_PANEL_EDGE{44, 80, 110, 255};
+    constexpr Color COL_ACCENT{64, 200, 255, 255};
+    constexpr Color COL_TEXT{232, 240, 248, 255};
+    constexpr Color COL_TEXT_DIM{125, 148, 170, 255};
+    constexpr Color COL_GOOD{70, 220, 130, 255};
+    constexpr Color COL_BAD{240, 80, 80, 255};
+    constexpr Color COL_WARN{255, 190, 70, 255};
+    constexpr Color COL_WATER_A{15, 38, 62, 255};
+    constexpr Color COL_WATER_B{13, 33, 55, 255};
+    constexpr Color COL_GRID{38, 76, 108, 255};
+    constexpr Color COL_INPUT{8, 16, 28, 255};
+
+    // ---- font ----------------------------------------------------------
+    // If one of these files exists it is used, otherwise raylib's default font.
+    // Drop any .ttf (e.g. Rajdhani, Orbitron, Exo 2) at one of these paths.
+    Font g_font{};
+    bool g_fontLoaded = false;
+    Font uiFont() { 
+        return g_fontLoaded ? g_font : GetFontDefault(); 
+    }
+    float spacingFor(float size) { 
+        return g_fontLoaded ? size * 0.04f : size / 10.0f; 
+    }
+
+    // ---- in game text ---------------------------------------------------
+    float textW(const char* t, float size) {
+        return MeasureTextEx(uiFont(), t, size, spacingFor(size)).x;
+    }
+    void drawT(const char* t, float x, float y, float size, Color c) {
+        DrawTextEx(uiFont(), t, Vector2{x, y}, size, spacingFor(size), c);
+    }
+    void drawTC(const char* t, float cx, float y, float size, Color c) {
+        drawT(t, cx - textW(t, size) / 2.0f, y, size, c);
+    }
+    void drawTR(const char* t, float rightX, float y, float size, Color c) {
+        drawT(t, rightX - textW(t, size), y, size, c);
+    }
+
+    // Letter-spaced text (titles).
+    float trackedWidth(const char* t, float size, float tracking) {
+        float w = 0;
+        for (const char* p = t; *p; ++p) {
+            char s[2] = {*p, 0};
+            w += textW(s, size) + tracking;
+        }
+        return w - tracking;
+    }
+    void drawTrackedC(const char* t, float cx, float y, float size, float tracking, Color c) {
+        float x = cx - trackedWidth(t, size, tracking) / 2.0f;
+        for (const char* p = t; *p; ++p) {
+            char s[2] = {*p, 0};
+            drawT(s, x, y, size, c);
+            x += textW(s, size) + tracking;
+        }
+    }
+    void drawTitleText(const char* t, float cx, float y, float size, float tracking, Color c) {
+        drawTrackedC(t, cx + 0, y + 5, size, tracking, Color{0, 0, 0, 110});          // drop shadow
+        drawTrackedC(t, cx + 0, y + 0, size, tracking, c);
+    }
+
+    // Word-wrapped text. Returns the y coordinate just below the last line drawn.
+    float drawWrapped(const char* text, float x, float y, float maxW, float size, float lineH, Color c) {
+        std::string src(text);
+        src.push_back(' ');
+        std::string line, word;
+        for (char ch : src) {
+            if (ch != ' ') {
+                word.push_back(ch);
+                continue;
+            }
+            if (word.empty()) continue;
+            std::string trial = line.empty() ? word : line + " " + word;
+            if (!line.empty() && textW(trial.c_str(), size) > maxW) {
+                drawT(line.c_str(), x, y, size, c);
+                y += lineH;
+                line = word;
+            } else {
+                line = trial;
+            }
+            word.clear();
+        }
+        if (!line.empty()) {
+            drawT(line.c_str(), x, y, size, c);
+            y += lineH;
+        }
+        return y;
+    }
+
+    // Mouse -> board cell, with correct handling of negative offsets.
+    bool cellAt(Vector2 m, int ox, int oy, int cell, int size, int& cx, int& cy) {
+        int x = static_cast<int>(std::floor((m.x - ox) / cell));
+        int y = static_cast<int>(std::floor((m.y - oy) / cell));
+        if (x < 0 || y < 0 || x >= size || y >= size) return false;
+        cx = x;
+        cy = y;
+        return true;
+    }
+
+    // ---- shapes --------------------------------------------------------
+    float roundnessFor(Rectangle r, float radius) {
+        return std::clamp(2.0f * radius / std::max(1.0f, std::min(r.width, r.height)), 0.0f, 1.0f);
+    }
+    void fillRounded(Rectangle r, float radius, Color c) {
+        DrawRectangleRounded(r, roundnessFor(r, radius), 10, c);
+    }
+    void strokeRounded(Rectangle r, float radius, float thick, Color c) {
+        DrawRectangleRoundedLinesEx(r, roundnessFor(r, radius), 10, thick, c);
+    }
+    Color mixColor(Color a, Color b, float t) {
+        auto m = [&](unsigned char x, unsigned char y) {
+            return static_cast<unsigned char>(x + (y - x) * t);
+        };
+        return Color{m(a.r, b.r), m(a.g, b.g), m(a.b, b.b), m(a.a, b.a)};
+    }
+    void tri(Vector2 a, Vector2 b, Vector2 c, Color col) {
+        // raylib needs counter-clockwise winding (y-down screen space)
+        float cr = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+        if (cr > 0) std::swap(b, c);
+        DrawTriangle(a, b, c, col);
+    }
+    void quad(Vector2 a, Vector2 b, Vector2 c, Vector2 d, Color k) {
+        tri(a, b, c, k);
+        tri(a, c, d, k);
+    }
+    static inline Vector2 pt(float x, float waterY, float s, float px, float py) {
+        return (Vector2){x + px * s, waterY + py * s};
+    }
+    static inline void rect(float x, float waterY, float s, float rx, float ry, float rw, float rh, Color c) {
+        DrawRectangleRec((Rectangle){x + rx * s, waterY + ry * s, rw * s, rh * s}, c);
+    }
+
+    // ---- Main UI elements -----------------------------------------------
+    void drawPanel(Rectangle r, float radius = 14.0f, Color fill = COL_PANEL, Color edge = COL_PANEL_EDGE) {
+        fillRounded(Rectangle{r.x, r.y + 6, r.width, r.height}, radius, Color{0, 0, 0, 90}); // shadow
+        fillRounded(r, radius, fill);
+        strokeRounded(r, radius, 1.5f, edge);
+    }
+    void drawSpinner(Vector2 c, float r, float t, Color col) {
+        DrawRing(c, r - 4.0f, r, 0, 360, 48, Fade(col, 0.18f));
+        float a = std::fmod(t * 300.0f, 360.0f);
+        DrawRing(c, r - 4.0f, r, a, a + 100.0f, 24, col);
+    }
+    void drawGear(Vector2 c, float r, Color col) {
+        // 8 teeth
+        for (int i = 0; i < 8; ++i) {
+            const float w = r * 0.5f, h = r * 0.5f;
+            DrawRectanglePro(Rectangle{c.x, c.y, w, h}, Vector2{w / 2.0f, r * 1.15f}, i * 45.0f, col);
+        }
+        DrawRing(c, r * 0.38f, r * 0.85f, 0, 360, 24, col);
+    }
+    // Waving ensign. (fx, fy) = top of the flag pole, the flag streams to the left.
+    void drawFlag(float fx, float fy, float s, float t, Color col) {
+        float w1 = std::sin(t * 7.0f) * 1.3f, w2 = std::sin(t * 7.0f + 0.9f) * 1.3f;
+        Vector2 a{fx, fy}, b{fx - 13.0f * s, fy + w1 * s};
+        Vector2 c{fx - 13.0f * s, fy + (6.0f + w2) * s}, d{fx, fy + 6.0f * s};
+        tri(a, b, c, col);
+        tri(a, c, d, col);
+    }
+    // Destroyer / frigate. Length 228.
+    void drawWarship(float x, float waterY, float s, Color col, float t) {
+        const Color light = mixColor(col, WHITE, 0.22f);
+        const Color dark = mixColor(col, BLACK, 0.40f);
+        const Color band = mixColor(col, COL_BAD, 0.32f);
+        
+        // --- UPDATED HULL TOP ---
+        const Vector2 top[7] = {
+            pt(x, waterY, s, 0, -14), pt(x, waterY, s, 40, -14.5f), pt(x, waterY, s, 90, -15.5f),
+            pt(x, waterY, s, 140, -17), pt(x, waterY, s, 180, -21), pt(x, waterY, s, 205, -24), // Lowered 205 point
+            pt(x, waterY, s, 228, -28) // Lowered tip (was -34)
+        };
+        // --- UPDATED HULL BOTTOM ---
+        const Vector2 bot[7] = {
+            pt(x, waterY, s, 8, 2), pt(x, waterY, s, 40, 2), pt(x, waterY, s, 90, 2),
+            pt(x, waterY, s, 140, 2), pt(x, waterY, s, 180, 2), pt(x, waterY, s, 205, -10), // Raised bottom 205 point
+            pt(x, waterY, s, 228, -28) // Matches tip
+        };
+        for (int i = 0; i < 6; ++i) quad(top[i], top[i + 1], bot[i + 1], bot[i], col);
+        for (int i = 0; i < 6; ++i) DrawLineEx(top[i], top[i + 1], 1.3f * s, light);
+        rect(x, waterY, s, 8, -3.2f, 178, 3.0f, band);
+        for (float px = 22; px < 170; px += 13)
+            DrawCircleV(pt(x, waterY, s, px, -8.5f), 0.9f * s, Fade(COL_WARN, 0.85f));
+
+        // turrets + barrels
+        quad(pt(x, waterY, s, 26, -15), pt(x, waterY, s, 52, -15), pt(x, waterY, s, 48, -24), pt(x, waterY, s, 31, -24), col);
+        DrawLineEx(pt(x, waterY, s, 31, -21), pt(x, waterY, s, 6, -25), 2.2f * s, col);
+        quad(pt(x, waterY, s, 150, -17), pt(x, waterY, s, 176, -17.5f), pt(x, waterY - 5, s, 172, -26), pt(x, waterY - 5, s, 155, -26), col);
+        DrawLineEx(pt(x, waterY - 5, s, 172, -22), pt(x, waterY - 5, s, 210, -30), 2.2f * s, col);
+
+        // deckhouse + bridge
+        quad(pt(x, waterY, s, 60, -15), pt(x, waterY, s, 134, -16), pt(x, waterY, s, 130, -34), pt(x, waterY, s, 68, -34), col);
+        quad(pt(x, waterY, s, 84, -34), pt(x, waterY, s, 116, -34), pt(x, waterY, s, 111, -50), pt(x, waterY, s, 92, -50), col);
+        rect(x, waterY, s, 94, -46, 16, 2.2f, Fade(COL_WARN, 0.9f));
+        for (float px = 72; px < 126; px += 9) rect(x, waterY, s, px, -27, 4, 2, Fade(COL_WARN, 0.7f));
+
+        // mast, radar, warning light
+        rect(x, waterY, s, 99, -92, 2.5f, 42, col);
+        rect(x, waterY, s, 92, -78, 18, 2, col);
+        float dw = 16.0f * fabsf(cosf(t * 2.2f)) + 1.5f;
+        rect(x, waterY + 5, s, 100.2f - dw / 2.0f, -96.5f, dw, 2.4f, light);
+        if (fmodf(t, 1.1f) < 0.25f) {
+            DrawCircleV(pt(x, waterY + 5, s, 100.2f, -98.5f), 5.0f * s, Fade(COL_BAD, 0.25f));
+            DrawCircleV(pt(x, waterY + 5, s, 100.2f, -98.5f), 1.7f * s, COL_BAD);
+        }
+
+        // stern rail, ensign, bow light
+        rect(x, waterY, s, 6, -17.5f, 18, 0.7f, light);
+        for (float px = 6; px <= 24; px += 6) rect(x, waterY, s, px, -17.5f, 0.8f, 3.5f, light);
+        rect(x, waterY, s, 3, -36, 1.6f, 22, col);
+        drawFlag(x + 3 * s, waterY - 36 * s, s, t, Fade(COL_BAD, 0.85f));
+        DrawCircleV(pt(x, waterY, s, 227, -28), 1.3f * s, COL_ACCENT);
+    }
+    // Aircraft carrier. Length 272.
+    void drawCarrier(float x, float waterY, float s, Color col, float t) {
+        const Color light = mixColor(col, WHITE, 0.22f);
+        const Color dark = mixColor(col, BLACK, 0.40f);
+        const Color band = mixColor(col, COL_BAD, 0.32f);
+
+        const Vector2 top[6] = {
+            pt(x, waterY, s, 14, -16), pt(x, waterY, s, 70, -16), pt(x, waterY, s, 130, -16),
+            pt(x, waterY, s, 200, -16), pt(x, waterY, s, 240, -17), pt(x, waterY, s, 272, -24)
+        };
+        const Vector2 bot[6] = {
+            pt(x, waterY, s, 26, 2), pt(x, waterY, s, 70, 2), pt(x, waterY, s, 130, 2),
+            pt(x, waterY, s, 200, 2), pt(x, waterY, s, 240, -2.7f), pt(x, waterY, s, 272, -24)
+        };
+        for (int i = 0; i < 5; ++i) quad(top[i], top[i + 1], bot[i + 1], bot[i], col);
+        rect(x, waterY, s, 26, -3.2f, 210, 3.0f, band);
+        rect(x, waterY, s, 30, -13, 90, 5.5f, Fade(COL_WARN, 0.20f));
+        for (float px = 130; px < 232; px += 11)
+            DrawCircleV(pt(x, waterY, s, px, -9), 0.9f * s, Fade(COL_WARN, 0.85f));
+        rect(x, waterY, s, 60, -16, 14, 3, col);
+        rect(x, waterY, s, 150, -16, 14, 3, col);
+
+        // flight deck
+        rect(x, waterY, s, 0, -24, 272, 8, col);
+        rect(x, waterY, s, 0, -24, 272, 1.2f, light);
+        rect(x, waterY, s, 0, -17.2f, 272, 1.2f, dark);
+        rect(x, waterY, s, 185, -24, 26, 2.5f, dark);
+
+        // parked fighters
+        float jetPos[5] = {30, 55, 82, 112, 218};
+        for (int j = 0; j < 5; ++j) {
+            float px = jetPos[j];
+            rect(x, waterY, s, px, -27, 13, 2.4f, light);
+            tri(pt(x, waterY, s, px + 13, -27), pt(x, waterY, s, px + 17, -25.8f), pt(x, waterY, s, px + 13, -24.6f), light);
+            tri(pt(x, waterY, s, px + 1, -27), pt(x, waterY, s, px - 1, -32.5f), pt(x, waterY, s, px + 4, -27), light);
+            rect(x, waterY, s, px + 5, -24.8f, 6, 0.8f, light);
+        }
+
+        // chasing stern lights
+        for (int i = 0; i < 6; ++i) {
+            bool on = ((int)(t * 7.0f) % 6) == i;
+            DrawCircleV(pt(x, waterY + 1, s, 3 + i * 5.0f, -25.3f), 1.0f * s, Fade(COL_WARN, on ? 0.95f : 0.30f));
+        }
+
+        // island + mast + radar
+        quad(pt(x, waterY, s, 146, -24), pt(x, waterY, s, 182, -24), pt(x, waterY, s, 179, -44), pt(x, waterY, s, 150, -44), col);
+        rect(x, waterY, s, 145, -42, 38, 3, col);
+        quad(pt(x, waterY, s, 150, -44), pt(x, waterY, s, 176, -44), pt(x, waterY, s, 172, -56), pt(x, waterY, s, 154, -56), col);
+        rect(x, waterY, s, 157, -52, 12, 2.2f, Fade(COL_WARN, 0.9f));
+        for (float px = 150; px < 178; px += 6) rect(x, waterY, s, px, -36, 3, 2, Fade(COL_WARN, 0.7f));
+
+        rect(x, waterY, s, 160, -80, 2.6f, 24, col);
+        rect(x, waterY, s, 153, -72, 17, 2, col);
+        rect(x, waterY, s, 170, -70, 1.0f, 14, col);
+        float dw = 14.0f * fabsf(cosf(t * 1.8f)) + 1.5f;
+        rect(x, waterY + 5, s, 161.3f - dw / 2.0f, -83.5f, dw, 2.4f, light);
+        if (fmodf(t + 0.5f, 1.3f) < 0.22f) {
+            DrawCircleV(pt(x, waterY + 5, s, 161.3f, -85), 5.0f * s, Fade(COL_BAD, 0.25f));
+            DrawCircleV(pt(x, waterY + 5, s, 161.3f, -85), 1.7f * s, COL_BAD);
+        }
+
+        rect(x, waterY, s, 3, -34, 1.4f, 10, col);
+        drawFlag(x + 3 * s, waterY - 34 * s, s, t, Fade(COL_BAD, 0.85f));
+        DrawCircleV(pt(x + 6, waterY, s, 268, -24.5f), 1.3f * s, COL_ACCENT);
+    }
+    // Submarine, surfaced. Length 180.
+    void drawSubmarine(float x, float waterY, float s, Color col, float t) {
+        const Color light = mixColor(col, WHITE, 0.22f);
+        const Color dark = mixColor(col, BLACK, 0.40f);
+
+        // ---- HULL (x=30 to x=180) ----
+        Vector2 top[19], bot[19];
+        
+        // Center the hull vertically for a perfectly symmetrical nose
+        const float centerY = -4.5f;
+        const float hullHeight = 9.5f; 
+
+        for (int i = 0; i <= 18; ++i) {
+            float u = (float)i / 18.0f; // 0.0 to 1.0
+            float px = 30.0f + 150.0f * u; 
+            
+            // Cylinder for the first 50%, then a semi-circle for the nose
+            float shape = 1.0f;
+            if (u > 0.5f) {
+                float v = (u - 0.5f) / 0.5f; // 0.0 to 1.0 over the nose
+                shape = sqrtf(fmaxf(0.0f, 1.0f - v * v)); // Hemisphere curve
+            }
+            
+            top[i] = pt(x, waterY, s, px, centerY - hullHeight * shape);
+            bot[i] = pt(x, waterY, s, px, centerY + hullHeight * shape);
+        }
+        
+        for (int i = 0; i < 18; ++i) quad(top[i], top[i + 1], bot[i + 1], bot[i], col);
+        for (int i = 0; i < 18; ++i) DrawLineEx(top[i], top[i + 1], 1.4f * s, light);
+        
+        // Wet sheen along the waterline
+        DrawLineEx(pt(x, waterY, s, 20, 0), pt(x, waterY, s, 176, 0), 1.2f * s, Fade(COL_ACCENT, 0.25f));
+
+        // ---- STERN: TURBINE & BOTTLENECK (x=0 to x=30) ----
+        rect(x, waterY, s, 0, -4, 8, 9, dark);
+        rect(x, waterY, s, 7, -4.5f, 1.5f, 10, light); // Nozzle ring
+        quad(pt(x, waterY, s, 8, -4), pt(x, waterY, s, 30, -14), pt(x, waterY, s, 30, 5), pt(x, waterY, s, 8, 5), col);
+
+        // Vertical Stabilizers (Top & Bottom Fins)
+        quad(pt(x, waterY, s, 10, -4), pt(x, waterY, s, 22, -4), pt(x, waterY, s, 18, -16), pt(x, waterY, s, 14, -16), col);
+        quad(pt(x, waterY, s, 10, 5), pt(x, waterY, s, 22, 5), pt(x, waterY, s, 18, 12), pt(x, waterY, s, 14, 12), col);
+        // ---------------------------------------------------
+
+        // ---- DECK GUN ----
+        rect(x, waterY - 4, s, 140, -15.0f, 7, 6, col);
+        DrawLineEx(pt(x, waterY, s, 147, -15.5f), pt(x, waterY, s, 162, -17.5f), 1.4f * s, col);
+
+        // ---- SAIL & DIVING PLANES (x=83 to x=117) ----
+        quad(pt(x, waterY, s, 83, -12), pt(x, waterY, s, 117, -12), pt(x, waterY, s, 113, -32), pt(x, waterY, s, 89, -32), col);
+        quad(pt(x, waterY, s, 81, -22), pt(x, waterY, s, 121, -22), pt(x, waterY, s, 119, -19.5f), pt(x, waterY, s, 83, -19.5f), col);
+        for (float px = 95; px <= 107; px += 6) 
+            DrawCircleV(pt(x, waterY, s, px, -27), 1.1f * s, Fade(COL_WARN, 0.8f));
+
+        // ---- PERISCOPE, SNORKEL & ANTENNAS (x=99 to x=107) ----
+        rect(x, waterY, s, 99, -48, 2, 16, col);
+        rect(x, waterY, s, 100, -49.5f, 6, 2, col);
+        rect(x, waterY, s, 107, -43, 1.6f, 11, col);
+        
+        // ---- ANIMATIONS ----
+        DrawCircleV(pt(x, waterY, s, 106, -48.5f), 1.0f * s, Fade(WHITE, 0.45f + 0.45f * sinf(t * 3.0f)));
+        if (fmodf(t, 2.0f) < 0.12f) 
+            DrawCircleV(pt(x, waterY, s, 100, -50.5f), 1.4f * s, Fade(WHITE, 0.9f));
+    }
+    // Jet formations and solos
+    void drawAircraft(float x, float y, float s, Color col, float t = 0.0f) {
+        auto P = [&](float px, float py) { return Vector2{x + px * s, y + py * s}; };
+        auto R = [&](float rx, float ry, float rw, float rh, Color c) {
+            DrawRectangleRec(Rectangle{x + rx * s, y + ry * s, rw * s, rh * s}, c);
+        };
+        // convex quad, vertices in perimeter order
+        auto quad = [&](Vector2 a, Vector2 b, Vector2 c, Vector2 d, Color k) {
+            tri(a, b, c, k);
+            tri(a, c, d, k);
+        };
+
+        const float tailX = -24.0f;
+        const float flick = 0.5f + 0.5f * std::sin(t * 55.0f); // 0..1, fast flutter
+        const Color light = mixColor(col, WHITE, 0.22f);
+        const Color dark = mixColor(col, BLACK, 0.40f);
+
+        // ---- contrail (fades out behind the jet)
+        DrawRectangleGradientH(static_cast<int>(x + (tailX - 150.0f) * s), static_cast<int>(y - 1.5f * s),
+                               static_cast<int>(150.0f * s), std::max(2, static_cast<int>(3.0f * s)),
+                               Fade(WHITE, 0.0f), Fade(WHITE, 0.20f));
+
+        // ---- afterburner: glow, outer flame, hot core
+        const float len = 11.0f + 5.0f * flick;
+        DrawCircleV(P(tailX - 3.0f, 0.0f), 9.0f * s, Fade(COL_WARN, 0.14f));
+        tri(P(tailX, -3.2f), P(tailX - len, 0.0f), P(tailX, 3.2f), Fade(COL_WARN, 0.9f));
+        tri(P(tailX, -1.6f), P(tailX - len * 0.6f, 0.0f), P(tailX, 1.6f), Color{255, 240, 200, 255});
+
+        // ---- tail fin (swept) and tailplane
+        quad(P(-20, -4), P(-27, -21), P(-17, -21), P(-4, -4), col);
+        tri(P(-8, 2), P(-26, 7), P(-6, 7), col);
+
+        // ---- main wing (delta) with a missile on the pylon
+        quad(P(-2, 3), P(20, 3), P(8, 15), P(-8, 15), col);
+        R(-2.0f, 14.5f, 13.0f, 2.0f, light);
+        tri(P(11, 14.5f), P(15, 15.5f), P(11, 16.5f), light);
+
+        // ---- fuselage: tapered body, nose cone, chin intake
+        quad(P(-24, -4), P(10, -5.5f), P(10, 5.5f), P(-24, 4), col);
+        quad(P(10, -5.5f), P(30, -3.5f), P(30, 4), P(10, 5.5f), col);
+        tri(P(30, -3.5f), P(54, 1.5f), P(30, 4), col);
+        quad(P(10, 5), P(27, 3.8f), P(25, 7.2f), P(12, 7.6f), col);
+        R(-27.0f, -3.4f, 4.0f, 6.8f, dark); // engine nozzle
+
+        // ---- canopy with a glint
+        tri(P(12, -5.3f), P(19, -9.5f), P(28, -3.4f), col);
+        tri(P(15, -5.6f), P(19.5f, -8.2f), P(25, -4.0f), Fade(COL_ACCENT, 0.55f));
+
+        // ---- subtle top highlight along the spine
+        R(-20.0f, -4.0f, 50.0f, 1.1f, Fade(WHITE, 0.10f));
+
+        // ---- navigation lights: red wing tip, white tail strobe
+        if (std::fmod(t, 1.4f) < 0.18f) {
+            DrawCircleV(P(-8, 15), 1.6f * s, COL_BAD);
+            DrawCircleV(P(-22, -21), 1.6f * s, WHITE);
+        }
+    }
+    /**
+     * @brief Custom rendering function for ocean art with 3 different types of ships subject to a bobbing effect in the waves
+     * 
+     * @param t follows in-game time to draw each frame
+     * @param W Virtual width
+     * @param H Virtual height
+     * @param ship Boolean to choose if the game needs to render the ships on the background 
+     * @param title Boolean to choose if we are NOT IN the main title screen (true -> in Main Title, false -> else)
+     */
+    void drawOcean(float t, int W, int H, bool ship, bool calm) {
+        DrawRectangleGradientV(0, 0, W, H, COL_BG_TOP, COL_BG_BOT);
+
+        // Aligned directly with the decorative diamond under the title (y = 279)
+        const Vector2 radarCenter{W * 0.5f, 279.0f};
+
+        // soft glow aligned with radar center
+        for (int i = 0; i < 6; ++i)
+            DrawCircleV(radarCenter, 470.0f - i * 70.0f, Fade(COL_ACCENT, 0.012f));
+
+        const float seaY = H * 0.62f;
+
+        if (!calm) {
+            // radar rings + sweep
+            for (int i = 1; i <= 3; ++i)
+                DrawRing(radarCenter, 150.0f * i - 1.0f, 150.0f * i, 0, 360, 96, Fade(COL_ACCENT, 0.05f));
+
+            float a = t * 0.7f;
+            // Raylib DrawCircleSector uses 0 deg = down (+Y) and rotates clockwise,
+            // matching standard screen-space cos(a)/sin(a) with a -90 deg offset.
+            float leadDeg = a * RAD2DEG;
+            DrawCircleSector(radarCenter, 450.0f, leadDeg - 28.0f, leadDeg, 24, Fade(COL_ACCENT, 0.035f));
+            DrawLineEx(radarCenter,
+                    Vector2{radarCenter.x + std::cos(a) * 450.0f, radarCenter.y + std::sin(a) * 450.0f},
+                    4.5f, Fade(COL_ACCENT, 0.11f));
+        }
+
+        if (ship) {
+            const float speed = 52.0f;
+            const float loopW = static_cast<float>(W) + 1750.0f;
+            auto wrapX = [&](float offset) {
+                return std::fmod(t * speed + offset, loopW) - 350.0f;
+            };
+
+                        // --- AIRCRAFT PACK ---
+            // 25% faster than the ships
+            const float planeSpeed = speed * 1.50f; 
+            auto wrapPlaneX = [&](float offset) {
+                return std::fmod(t * planeSpeed + offset, loopW) - 350.0f;
+            };
+
+            float bobPlane = std::sin(t * 2.5f) * 2.0f; // Faster, gentler bobbing
+            
+            // ---------------------------------------------------------------------
+            // Diamond-formation of 4 aircraft high in the sky
+            // We pass the relative offsets directly into wrapPlaneX so they wrap individually
+            drawAircraft(wrapPlaneX(950.0f), seaY - 140.0f + bobPlane, 0.8f, Color{42, 62, 82, 255}); // Leader
+            drawAircraft(wrapPlaneX(900.0f), seaY - 170.0f + bobPlane, 0.8f, Color{36, 56, 76, 255}); // Left Wingman
+            drawAircraft(wrapPlaneX(900.0f), seaY - 110.0f + bobPlane, 0.8f, Color{36, 56, 76, 255}); // Right Wingman
+            drawAircraft(wrapPlaneX(840.0f), seaY - 140.0f + bobPlane, 0.8f, Color{30, 50, 70, 255}); // Tail
+
+            // Lone fighters (wrapping independently)
+            drawAircraft(wrapPlaneX(160.0f),  seaY - 380.0f + bobPlane, 0.8f, Color{30, 50, 70, 255});
+            drawAircraft(wrapPlaneX(40.0f),   seaY - 370.0f + bobPlane, 0.8f, Color{30, 50, 70, 255});
+            drawAircraft(wrapPlaneX(-1400.0f), seaY - 400.0f + bobPlane, 0.8f, Color{30, 50, 70, 255});
+            drawAircraft(wrapPlaneX(-1700.0f), seaY - 390.0f + bobPlane, 0.8f, Color{30, 50, 70, 255});
+
+            // ---------------------------------------------------------------------
+            // Unequal spacing across the horizon:
+            // 1. Submarine (far ahead)
+            float bobSub = std::sin(t * 2.1f + 1.2f) * 2.2f;
+            drawSubmarine(wrapX(1210.0f), seaY + 5.0f + bobSub, 0.90f, Color{22, 42, 60, 255}, t);
+
+            // 2. Battleship (mid-pack)
+            float bobShip = std::sin(t * 1.6f) * 3.0f;
+            drawWarship(wrapX(520.0f), seaY + 3.0f + bobShip, 0.95f, Color{26, 48, 68, 255}, t);
+
+            // 3. Aircraft Carrier (trailing behind with a wider gap)
+            float bobCar = std::sin(t * 1.3f + 2.4f) * 2.5f;
+            drawCarrier(wrapX(0.0f), seaY + 3.0f + bobCar, 0.92f, Color{20, 39, 56, 255}, t);
+        }
+
+        // sea body (also hides the ship's keel)
+        DrawRectangleGradientV(0, static_cast<int>(seaY), W, H - static_cast<int>(seaY),
+                            Color{14, 52, 84, 235}, Color{4, 12, 24, 255});
+
+        const int layers = calm ? 2 : 4;
+        for (int l = 0; l < layers; ++l) {
+            float baseY = seaY + l * 52.0f;
+            float amp = 5.0f + l * 3.0f;
+            float sp = 0.9f + l * 0.35f;
+            Vector2 prev{0, baseY};
+            for (int x = 0; x <= W; x += 12) {
+                float y = baseY + std::sin(x * 0.012f + t * sp + l * 1.7f) * amp +
+                        std::sin(x * 0.027f - t * 0.8f) * amp * 0.4f;
+                Vector2 cur{static_cast<float>(x), y};
+                if (x > 0) DrawLineEx(prev, cur, 2.0f, Fade(COL_ACCENT, 0.06f + 0.03f * l));
+                prev = cur;
+            }
+        }
+    }
+
+    void drawInputBox(Rectangle b, const std::string& text, bool active, const char* placeholder) {
+        fillRounded(b, 8, COL_INPUT);
+        strokeRounded(b, 8, active ? 2.0f : 1.5f, active ? COL_ACCENT : COL_PANEL_EDGE);
+        const float fs = 20.0f;
+        const float ty = b.y + (b.height - fs) / 2.0f;
+        if (text.empty() && placeholder)
+            drawT(placeholder, b.x + 14, ty, fs, Fade(COL_TEXT_DIM, 0.6f));
+        else
+            drawT(text.c_str(), b.x + 14, ty, fs, COL_TEXT);
+        if (active && std::fmod(GetTime(), 1.0) < 0.55) {
+            float cx = b.x + 14 + (text.empty() ? 0.0f : textW(text.c_str(), fs)) + 3.0f;
+            DrawRectangleRec(Rectangle{cx, b.y + 9, 2, b.height - 18}, COL_ACCENT);
+        }
+    }
+} // namespace
+
 GraphicalView::GraphicalView() = default;
 
 void GraphicalView::init() {
@@ -19,7 +541,9 @@ void GraphicalView::init() {
     InitWindow(m_windowedWidth, m_windowedHeight, "Battleship - Naval Combat");
     SetWindowMinSize(960, 540);
     SetTargetFPS(60);
-    m_target = LoadRenderTexture(VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
+
+    // Supersampled render target: everything is drawn at 2x and filtered down.
+    m_target = LoadRenderTexture(VIRTUAL_WIDTH * SUPERSAMPLE, VIRTUAL_HEIGHT * SUPERSAMPLE);
     SetTextureFilter(m_target.texture, TEXTURE_FILTER_BILINEAR);
 }
 
@@ -28,7 +552,11 @@ bool GraphicalView::shouldClose() const {
 }
 
 void GraphicalView::close() {
-    std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+    // if present, unload font
+    if (g_fontLoaded) {
+        UnloadFont(g_font);
+        g_fontLoaded = false;
+    }
 
     UnloadRenderTexture(m_target);
     CloseWindow();
@@ -64,12 +592,38 @@ Vector2 GraphicalView::getVirtualMousePosition() const {
         std::clamp((raw.y - oy) / scale, 0.f, (float)VIRTUAL_HEIGHT)};
 }
 
-void GraphicalView::drawButton(Rectangle b, const char* text, bool hovered) {
-    DrawRectangleRec(b, hovered ? Color{50, 80, 110, 255} : Color{25, 45, 65, 255});
-    DrawRectangleLinesEx(b, 2, hovered ? SKYBLUE : LIGHTGRAY);
-    int fs = 20, tw = MeasureText(text, fs);
-    DrawText(text, (int)(b.x + (b.width - tw) / 2),
-             (int)(b.y + (b.height - fs) / 2), fs, RAYWHITE);
+void GraphicalView::drawButton(Rectangle b, const char* text, bool hovered, ButtonStyle style) {
+    Color base, hover, edge;
+    switch (style) {
+        case ButtonStyle::Primary:
+            base = Color{20, 100, 140, 255};
+            hover = Color{32, 146, 196, 255};
+            edge = COL_ACCENT;
+            break;
+        case ButtonStyle::Danger:
+            base = Color{128, 34, 40, 255};
+            hover = Color{190, 48, 56, 255};
+            edge = COL_BAD;
+            break;
+        default:
+            base = Color{22, 42, 62, 255};
+            hover = Color{36, 66, 94, 255};
+            edge = COL_PANEL_EDGE;
+            break;
+    }
+
+    Rectangle r = b;
+    if (hovered) r.y -= 1.0f;
+
+    fillRounded(Rectangle{b.x, b.y + 4, b.width, b.height}, 10, Color{0, 0, 0, 100});
+    fillRounded(r, 10, hovered ? hover : base);
+    fillRounded(Rectangle{r.x + 2, r.y - 4, r.width - 4, r.height * 0.045f}, 8, Fade(WHITE, hovered ? 0.10f : 0.045f));
+
+    Color edgeC = hovered ? mixColor(edge, WHITE, 0.045f) : (style == ButtonStyle::Secondary ? edge : Fade(edge, 0.8f));
+    strokeRounded(r, 10, hovered ? 2.0f : 1.5f, edgeC);
+
+    float fs = (b.height < 40.0f) ? 17.0f : 20.0f;
+    drawTC(text, r.x + r.width / 2.0f, r.y + (r.height - fs) / 2.0f, fs, COL_TEXT);
 }
 
 void GraphicalView::handleTextInput(std::string& field, int maxLen) {
@@ -83,9 +637,9 @@ void GraphicalView::handleTextInput(std::string& field, int maxLen) {
 
 std::optional<int> GraphicalView::drawSlider(Rectangle bounds, const char* label, int currentValue, bool& isDragging) {
     Vector2 mouse = getVirtualMousePosition();
-    const float knobRadius = bounds.height * 0.75f;
-    
-    Rectangle hitArea{bounds.x - knobRadius, bounds.y - 5.0f, bounds.width + 2.0f * knobRadius, bounds.height + 10.0f};
+    const float knobRadius = bounds.height * 0.95f;
+
+    Rectangle hitArea{bounds.x - knobRadius, bounds.y - 8.0f, bounds.width + 2.0f * knobRadius, bounds.height + 16.0f};
     if (CheckCollisionPointRec(mouse, hitArea) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
         isDragging = true;
 
@@ -99,25 +653,25 @@ std::optional<int> GraphicalView::drawSlider(Rectangle bounds, const char* label
         }
     }
 
-    DrawText(label, bounds.x, bounds.y - 22, 18, RAYWHITE);
-    std::string valStr = std::to_string(currentValue) + "%";
-    DrawText(valStr.c_str(), bounds.x + bounds.width - MeasureText(valStr.c_str(), 18), bounds.y - 22, 18, SKYBLUE);
+    drawT(label, bounds.x, bounds.y - 30, 18, COL_TEXT);
+    std::string valStr = std::to_string(displayValue) + "%";
+    drawTR(valStr.c_str(), bounds.x + bounds.width, bounds.y - 30, 18, COL_ACCENT);
 
-    Rectangle track = bounds;
-    DrawRectangleRounded(track, 0.4f, 4, Color{30, 45, 60, 255});
-    DrawRectangleRoundedLines(track, 0.4f, 4, DARKGRAY);
+    fillRounded(bounds, bounds.height / 2.0f, COL_INPUT);
+    strokeRounded(bounds, bounds.height / 2.0f, 1.0f, COL_PANEL_EDGE);
 
-    float fillWidth = (static_cast<float>(currentValue) / 100.0f) * bounds.width;
-    Rectangle filledTrack{bounds.x, bounds.y, fillWidth, bounds.height};
-    DrawRectangleRounded(filledTrack, 0.4f, 4, SKYBLUE);
+    float fillWidth = (static_cast<float>(displayValue) / 100.0f) * bounds.width;
+    if (fillWidth > 1.0f)
+        fillRounded(Rectangle{bounds.x, bounds.y, std::max(fillWidth, bounds.height), bounds.height},
+                    bounds.height / 2.0f, COL_ACCENT);
 
-    Vector2 knobCenter{bounds.x + fillWidth, bounds.y + bounds.height / 2.0f};
-    bool knobHovered = CheckCollisionPointCircle(mouse, knobCenter, knobRadius);
+    Vector2 knob{bounds.x + fillWidth, bounds.y + bounds.height / 2.0f};
+    bool hot = isDragging || CheckCollisionPointCircle(mouse, knob, knobRadius);
+    if (hot) DrawCircleV(knob, knobRadius + 6.0f, Fade(COL_ACCENT, 0.22f));
+    DrawCircleV(knob, knobRadius, hot ? WHITE : Color{214, 226, 238, 255});
+    DrawCircleV(knob, knobRadius * 0.42f, COL_ACCENT);
 
-    DrawCircleV(knobCenter, knobRadius, (isDragging || knobHovered) ? WHITE : LIGHTGRAY);
-    DrawCircleLines(knobCenter.x, knobCenter.y, knobRadius, DARKBLUE);
-
-    if(displayValue != currentValue)
+    if (displayValue != currentValue)
         return displayValue;
     return std::nullopt;
 }
@@ -127,9 +681,10 @@ void GraphicalView::drawSettingsTriggerButton(float x, float y) {
     Rectangle cogBounds{x, y, 130.0f, 30.0f};
     bool hovered = CheckCollisionPointRec(mouse, cogBounds);
 
-    DrawCircle(cogBounds.x + 12.0f, cogBounds.y + 15.0f, 9.0f, hovered ? SKYBLUE : LIGHTGRAY);
-    DrawCircle(cogBounds.x + 12.0f, cogBounds.y + 15.0f, 4.0f, Color{15, 25, 35, 255});
-    DrawText("Settings", cogBounds.x + 28.0f, cogBounds.y + 6.0f, 18, hovered ? SKYBLUE : LIGHTGRAY);
+    if (hovered) fillRounded(cogBounds, 15, Fade(COL_ACCENT, 0.12f));
+    Color c = hovered ? COL_ACCENT : COL_TEXT_DIM;
+    drawGear(Vector2{cogBounds.x + 16.0f, cogBounds.y + 15.0f}, 8.0f, c);
+    drawT("Settings", cogBounds.x + 36.0f, cogBounds.y + 5.0f, 18, c);
 
     if (hovered && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         playClick();
@@ -140,36 +695,29 @@ void GraphicalView::drawSettingsTriggerButton(float x, float y) {
 void GraphicalView::renderSettingsModal(const ClientState& state) {
     Vector2 mouse = getVirtualMousePosition();
 
-    DrawRectangle(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT, Color{0, 0, 0, 190});
+    DrawRectangle(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT, Color{2, 6, 12, 200});
 
-    float modalW = 460.0f;
-    float modalH = 340.0f;
+    float modalW = 460.0f, modalH = 340.0f;
     float modalX = (VIRTUAL_WIDTH - modalW) / 2.0f;
     float modalY = (VIRTUAL_HEIGHT - modalH) / 2.0f;
-    Rectangle modalRec{modalX, modalY, modalW, modalH};
+    drawPanel(Rectangle{modalX, modalY, modalW, modalH}, 16, Color{15, 28, 43, 255}, COL_ACCENT);
 
-    DrawRectangleRec(modalRec, Color{20, 32, 45, 255});
-    DrawRectangleLinesEx(modalRec, 2, SKYBLUE);
+    drawTC("AUDIO & SETTINGS", VIRTUAL_WIDTH / 2.0f, modalY + 24.0f, 26, COL_TEXT);
+    DrawRectangleRec(Rectangle{modalX + 40, modalY + 64, modalW - 80, 1}, Fade(COL_ACCENT, 0.35f));
 
-    const char* header = "AUDIO & SETTINGS";
-    int headerSize = 24;
-    DrawText(header, modalX + (modalW - MeasureText(header, headerSize)) / 2.0f, modalY + 25.0f, headerSize, RAYWHITE);
-
-
-
-    Rectangle musicSliderRec{modalX + 40.0f, modalY + 105.0f, modalW - 80.0f, 12.0f};
+    Rectangle musicSliderRec{modalX + 40.0f, modalY + 120.0f, modalW - 80.0f, 12.0f};
     if (auto newVol = drawSlider(musicSliderRec, "Music Volume", state.musicVolume, m_draggingMusic)) {
-        if(m_owner) m_owner->setMusicVolume(*newVol);
+        if (m_owner) m_owner->setMusicVolume(*newVol);
     }
 
-    Rectangle sfxSliderRec{modalX + 40.0f, modalY + 175.0f, modalW - 80.0f, 12.0f};
+    Rectangle sfxSliderRec{modalX + 40.0f, modalY + 190.0f, modalW - 80.0f, 12.0f};
     if (auto newVol = drawSlider(sfxSliderRec, "SFX Volume", state.sfxVolume, m_draggingSFX)) {
-        if(m_owner) m_owner->setSFXVolume(*newVol);
+        if (m_owner) m_owner->setSFXVolume(*newVol);
     }
 
-    Rectangle btnClose{modalX + (modalW - 160.0f) / 2.0f, modalY + modalH - 65.0f, 160.0f, 40.0f};
+    Rectangle btnClose{modalX + (modalW - 160.0f) / 2.0f, modalY + modalH - 66.0f, 160.0f, 42.0f};
     bool hovClose = CheckCollisionPointRec(mouse, btnClose);
-    drawButton(btnClose, "Close", hovClose);
+    drawButton(btnClose, "Close", hovClose, ButtonStyle::Primary);
 
     if ((hovClose && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) || IsKeyPressed(KEY_ESCAPE)) {
         playClickQuit();
@@ -182,22 +730,17 @@ void GraphicalView::renderSettingsModal(const ClientState& state) {
 void GraphicalView::renderExitConfirmModal() {
     Vector2 mouse = getVirtualMousePosition();
 
-    DrawRectangle(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT, Color{0, 0, 0, 190});
+    DrawRectangle(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT, Color{2, 6, 12, 200});
 
-    float modalW = 460.0f;
-    float modalH = 200.0f;
+    float modalW = 480.0f, modalH = 210.0f;
     float modalX = (VIRTUAL_WIDTH - modalW) / 2.0f;
     float modalY = (VIRTUAL_HEIGHT - modalH) / 2.0f;
-    Rectangle modalRec{modalX, modalY, modalW, modalH};
+    drawPanel(Rectangle{modalX, modalY, modalW, modalH}, 16, Color{15, 28, 43, 255}, COL_BAD);
 
-    DrawRectangleRec(modalRec, Color{20, 32, 45, 255});
-    DrawRectangleLinesEx(modalRec, 2, SKYBLUE);
+    drawTC("Abandon the battle?", VIRTUAL_WIDTH / 2.0f, modalY + 34.0f, 26, COL_TEXT);
+    drawTC("You will return to the main menu.", VIRTUAL_WIDTH / 2.0f, modalY + 74.0f, 18, COL_TEXT_DIM);
 
-    const char* question = "Are you sure you want to quit?";
-    int questionSize = 24;
-    DrawText(question, modalX + (modalW - MeasureText(question, questionSize)) / 2.0f, modalY + 40.0f, questionSize, RAYWHITE);
-
-    float btnW = 140.0f, btnH = 40.0f, gap = 30.0f;
+    float btnW = 150.0f, btnH = 42.0f, gap = 24.0f;
     float btnY = modalY + modalH - 70.0f;
     Rectangle btnYes{modalX + modalW / 2.0f - btnW - gap / 2.0f, btnY, btnW, btnH};
     Rectangle btnNo{modalX + modalW / 2.0f + gap / 2.0f, btnY, btnW, btnH};
@@ -205,15 +748,8 @@ void GraphicalView::renderExitConfirmModal() {
     bool hovYes = CheckCollisionPointRec(mouse, btnYes);
     bool hovNo = CheckCollisionPointRec(mouse, btnNo);
 
-    // Yes: red
-    DrawRectangleRec(btnYes, hovYes ? Color{200, 50, 50, 255} : Color{150, 30, 30, 255});
-    DrawRectangleLinesEx(btnYes, 2, RED);
-    DrawText("Yes", btnYes.x + (btnW - MeasureText("Yes", 20)) / 2.0f, btnYes.y + (btnH - 20) / 2.0f, 20, RAYWHITE);
-
-    // No: white
-    DrawRectangleRec(btnNo, hovNo ? WHITE : RAYWHITE);
-    DrawRectangleLinesEx(btnNo, 2, LIGHTGRAY);
-    DrawText("No", btnNo.x + (btnW - MeasureText("No", 20)) / 2.0f, btnNo.y + (btnH - 20) / 2.0f, 20, BLACK);
+    drawButton(btnYes, "Quit", hovYes, ButtonStyle::Danger);
+    drawButton(btnNo, "Keep Fighting", hovNo, ButtonStyle::Secondary);
 
     if (hovYes && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         playClick();
@@ -225,59 +761,155 @@ void GraphicalView::renderExitConfirmModal() {
     }
 }
 
+void GraphicalView::renderRulesModal() {
+    DrawRectangle(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT, Color{2, 6, 12, 200});
+
+    Rectangle r{150, 60, 900, 580};
+    drawPanel(r, 16, Color{15, 28, 43, 255}, COL_ACCENT);
+
+    const float cx = r.x + r.width / 2.0f;
+    const float left = r.x + 40.0f;
+    const float inner = r.width - 80.0f;
+
+    drawTitleText("HOW TO PLAY", cx, r.y + 20, 30, 6.0f, COL_TEXT);
+    DrawRectangleRec(Rectangle{left, r.y + 66, inner, 1}, Fade(COL_ACCENT, 0.35f));
+
+    // ---- the battle
+    drawT("THE BATTLE", left, r.y + 84, 15, COL_ACCENT);
+    static const char* battle[] = {
+        "Place your fleet on the grid, then fire on the enemy waters in turns.",
+        "Click a cell on the enemy grid to fire. A hit lets you fire again, a miss passes the turn.",
+        "Sink the whole enemy fleet to win.",
+    };
+    float y = r.y + 110;
+    for (const char* line : battle) {
+        DrawPoly(Vector2{left + 5.0f, y + 10.0f}, 4, 5.0f, 45.0f, COL_ACCENT);
+        y = drawWrapped(line, left + 22.0f, y, inner - 22.0f, 18, 24, COL_TEXT) + 6.0f;
+    }
+
+    // ---- fleet overview (built from the real fleet definition)
+    y += 8.0f;
+    drawT("YOUR FLEET", left, y, 15, COL_ACCENT);
+    y += 26.0f;
+    {
+        struct Item { std::string label; int len; float w; };
+        std::vector<Item> items;
+        const float cellW = 18.0f, gapX = 34.0f;
+        float total = -gapX;
+        for (size_t i = 0; i < standardFleet.size(); ++i) {
+            Ship s(standardFleet[i], Orientation::Horizontal);
+            std::string label = std::string(s.name()) + " (" + std::to_string(s.length()) + ")";
+            float w = std::max(s.length() * cellW, textW(label.c_str(), 14));
+            items.push_back({label, s.length(), w});
+            total += w + gapX;
+        }
+        float fx = cx - total / 2.0f;
+        for (const Item& it : items) {
+            float sx = fx + (it.w - it.len * cellW) / 2.0f;
+            for (int k = 0; k < it.len; ++k) {
+                Rectangle c{sx + k * cellW, y, cellW - 3.0f, 14.0f};
+                fillRounded(c, 4, Color{104, 126, 148, 255});
+                fillRounded(Rectangle{c.x + 2, c.y + 2, c.width - 4, 3}, 1.5f, Fade(WHITE, 0.16f));
+            }
+            drawTC(it.label.c_str(), fx + it.w / 2.0f, y + 22.0f, 14, COL_TEXT_DIM);
+            fx += it.w + gapX;
+        }
+        y += 56.0f;
+    }
+
+    // ---- tactical abilities
+    drawT("TACTICAL ABILITIES", left, y, 15, COL_ACCENT);
+    drawTR("Using one ends your turn. It is lost when its ship is sunk.", r.x + r.width - 40.0f, y, 15, COL_TEXT_DIM);
+    y += 30.0f;
+
+    struct Ability { const char* name; const char* key; const char* ship; const char* desc; Color col; };
+    static const Ability abilities[3] = {
+        {"Sonar", "SPACE", "Destroyer  -  1 use", "Counts the enemy ships hiding in a 3x3 area around the target.", COL_WARN},
+        {"Torpedo", "T", "Submarine  -  1 use", "Runs along a row or column and stops at the first ship. R rotates.", COL_BAD},
+        {"Bombing Run", "B", "Carrier  -  3 uses", "Hits 3 cells in a line. R rotates.", ORANGE},
+    };
+    const float gap = 20.0f;
+    const float cardW = (inner - 2 * gap) / 3.0f;
+    const float cardH = std::max(120.0f, (r.y + r.height - 76.0f) - y);
+    for (int i = 0; i < 3; ++i) {
+        const Ability& a = abilities[i];
+        Rectangle c{left + i * (cardW + gap), y, cardW, cardH};
+        fillRounded(c, 12, Color{11, 22, 36, 255});
+        strokeRounded(c, 12, 1.5f, Fade(a.col, 0.7f));
+
+        drawT(a.name, c.x + 16, c.y + 14, 22, a.col);
+        float bw = std::max(26.0f, textW(a.key, 13) + 14.0f);
+        Rectangle badge{c.x + c.width - 16 - bw, c.y + 16, bw, 22};
+        fillRounded(badge, 6, Fade(a.col, 0.25f));
+        drawTC(a.key, badge.x + bw / 2.0f, badge.y + 4, 13, COL_TEXT);
+
+        drawT(a.ship, c.x + 16, c.y + 46, 15, COL_TEXT_DIM);
+        DrawRectangleRec(Rectangle{c.x + 16, c.y + 72, c.width - 32, 1}, Fade(a.col, 0.3f));
+        drawWrapped(a.desc, c.x + 16, c.y + 84, c.width - 32, 16, 22, COL_TEXT);
+    }
+
+    Rectangle btnClose{cx - 80.0f, r.y + r.height - 60.0f, 160.0f, 40.0f};
+    bool hov = CheckCollisionPointRec(getVirtualMousePosition(), btnClose);
+    drawButton(btnClose, "Close", hov, ButtonStyle::Primary);
+    if ((hov && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) || IsKeyPressed(KEY_ESCAPE)) {
+        playClickQuit();
+        m_showRulesModal = false;
+    }
+}
+
 void GraphicalView::renderDifficultyModal() {
     Vector2 mouse = getVirtualMousePosition();
-
-    // the click that opened the modal must not also press a button inside it
     const bool acceptInput = !m_difficultyModalJustOpened;
     m_difficultyModalJustOpened = false;
+    DrawRectangle(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT, Color{2, 6, 12, 200});
 
-    DrawRectangle(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT, Color{0, 0, 0, 190});
+    const float modalW = 700.0f, modalH = 440.0f;
+    const float modalX = (VIRTUAL_WIDTH - modalW) / 2.0f;
+    const float modalY = (VIRTUAL_HEIGHT - modalH) / 2.0f;
+    const float cx = VIRTUAL_WIDTH / 2.0f;
+    drawPanel(Rectangle{modalX, modalY, modalW, modalH}, 16, Color{15, 28, 43, 255}, COL_ACCENT);
+    drawTitleText("SELECT DIFFICULTY", cx, modalY + 22, 30, 5.0f, COL_TEXT);
+    drawTC("Choose your opponent", cx, modalY + 64, 17, COL_TEXT_DIM);
+    DrawRectangleRec(Rectangle{modalX + 40, modalY + 92, modalW - 80, 1}, Fade(COL_ACCENT, 0.35f));
 
-    float modalW = 640.0f;
-    float modalH = 340.0f;
-    float modalX = (VIRTUAL_WIDTH - modalW) / 2.0f;
-    float modalY = (VIRTUAL_HEIGHT - modalH) / 2.0f;
-    Rectangle modalRec{modalX, modalY, modalW, modalH};
-
-    DrawRectangleRec(modalRec, Color{20, 32, 45, 255});
-    DrawRectangleLinesEx(modalRec, 2, SKYBLUE);
-
-    const char* title = "Select difficulty";
-    int titleSize = 28;
-    DrawText(title, (int)(modalX + (modalW - MeasureText(title, titleSize)) / 2.0f), (int)(modalY + 30.0f), titleSize, RAYWHITE);
-
-    const char* labels[3] = {"Easy", "Medium", "Hard"};
-    const BotDifficulty levels[3] = {BotDifficulty::Easy, BotDifficulty::Medium, BotDifficulty::Hard};
-    float btnW = 170.0f, btnH = 70.0f, gap = 25.0f;
-    float rowW = 3 * btnW + 2 * gap;
-    float rowX = modalX + (modalW - rowW) / 2.0f;
-    float rowY = modalY + 90.0f;
-
+    struct Level { const char* name; const char* tagline; Color col; BotDifficulty diff; int pips; };
+    const Level levels[3] = {
+        {"Easy", "A relaxed game", COL_GOOD, BotDifficulty::Easy, 1},
+        {"Medium", "A balanced challenge", COL_WARN, BotDifficulty::Medium, 2},
+        {"Hard", "No mercy", COL_BAD, BotDifficulty::Hard, 3},
+    };
+    const float cardW = 200.0f, cardH = 145.0f, gap = 20.0f;
+    const float rowW = 3 * cardW + 2 * gap;
+    const float rowX = modalX + (modalW - rowW) / 2.0f;
+    const float rowY = modalY + 108.0f;
     for (int i = 0; i < 3; ++i) {
-        Rectangle btn{rowX + i * (btnW + gap), rowY, btnW, btnH};
-        bool hov = CheckCollisionPointRec(mouse, btn);
-        drawButton(btn, labels[i], hov);
-        if (acceptInput && hov && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+        const Level& lv = levels[i];
+        Rectangle base{rowX + i * (cardW + gap), rowY, cardW, cardH};
+        bool hov = acceptInput && CheckCollisionPointRec(mouse, base);
+        Rectangle c = base;
+        if (hov) c.y -= 3.0f;
+        fillRounded(Rectangle{base.x, base.y + 5, base.width, base.height}, 12, Color{0, 0, 0, 90});
+        fillRounded(c, 12, hov ? mixColor(Color{11, 22, 36, 255}, lv.col, 0.22f) : Color{11, 22, 36, 255});
+        strokeRounded(c, 12, hov ? 2.5f : 1.5f, hov ? lv.col : Fade(lv.col, 0.55f));
+        const float mx = c.x + c.width / 2.0f;
+        drawTC(lv.name, mx, c.y + 18, 26, COL_TEXT);
+        for (int k = 0; k < 3; ++k)
+            DrawCircleV(Vector2{mx + (k - 1) * 24.0f, c.y + 68.0f}, 7.0f, k < lv.pips ? lv.col : Color{35, 52, 70, 255});
+        DrawRectangleRec(Rectangle{c.x + 24, c.y + 94, c.width - 48, 1}, Fade(lv.col, 0.3f));
+        drawTC(lv.tagline, mx, c.y + 109, 15, COL_TEXT_DIM);
+        if (hov && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
             playClick();
             m_showDifficultyModal = false;
-            if (m_owner)
-                m_owner->startLocalBotMatch(levels[i], m_selectedBoardSize);
+            if (m_owner) m_owner->startLocalBotMatch(lv.diff, m_selectedBoardSize);
             return;
         }
     }
-
-    // board size selector
-    drawBoardSizeSelector(modalX + modalW / 2.0f, rowY + btnH + 30.0f, acceptInput);
-
-     Rectangle btnBack{modalX + (modalW - 140.0f) / 2.0f, modalY + modalH - 70.0f, 140.0f, 40.0f};
-    bool hovBack = CheckCollisionPointRec(mouse, btnBack);
+    drawBoardSizeSelector(cx, rowY + cardH + 18.0f, acceptInput);
+    Rectangle btnBack{cx - 70.0f, modalY + modalH - 52.0f, 140.0f, 38.0f};
+    bool hovBack = acceptInput && CheckCollisionPointRec(mouse, btnBack);
     drawButton(btnBack, "Back", hovBack);
-    if (acceptInput && ((hovBack && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) || IsKeyPressed(KEY_ESCAPE))) {
-        playClick();
-        m_showDifficultyModal = false;
-    }
-    
+    if (hovBack && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) { playClick(); m_showDifficultyModal = false; }
+    if (acceptInput && IsKeyPressed(KEY_ESCAPE)) m_showDifficultyModal = false;
 }
 
 void GraphicalView::drawBoardSizeSelector(float centerX, float y, bool acceptInput) {
@@ -317,22 +949,20 @@ void GraphicalView::resetPlacementState(int boardSize) {
 }
 
 bool GraphicalView::abilityAvailable(const ClientState& state, Protocol::AbilityType t) const {
+    if (state.isBotMatch) return false;
+
     int idx = static_cast<int>(t);
     if (idx < 0 || idx >= static_cast<int>(state.abilityCharges.size())) return false;
     if (state.abilityCharges[idx] <= 0) return false;
 
     // Check if the required ship is still alive on the board
-    ShipType requiredShip;
     CellState requiredCell;
     
     if (t == Protocol::AbilityType::Sonar) {
-        requiredShip = ShipType::Destroyer;
         requiredCell = CellState::Destroyer;
     } else if (t == Protocol::AbilityType::Torpedo) {
-        requiredShip = ShipType::Submarine;
         requiredCell = CellState::Submarine;
     } else if (t == Protocol::AbilityType::BombingRun) {
-        requiredShip = ShipType::Carrier;
         requiredCell = CellState::Carrier;
     } else {
         return true;
@@ -363,46 +993,39 @@ void GraphicalView::render(const ClientState& state) {
         m_showDifficultyModal = false;
 
     BeginTextureMode(m_target);
-    ClearBackground(Color{15, 25, 35, 255});
+    Camera2D cam{};
+    cam.zoom = static_cast<float>(SUPERSAMPLE);
+    BeginMode2D(cam);
+
+    ClearBackground(COL_BG_BOT);
+    drawOcean(static_cast<float>(GetTime()), VIRTUAL_WIDTH, VIRTUAL_HEIGHT, true, state.scene == AppScene::InGame);
 
     switch (state.scene) {
-    case AppScene::TitleScreen:
-        renderTitleScreen(state);
-        break;
-    case AppScene::MainMenu:
-        renderMainMenu(state);
-        break;
-    case AppScene::OnlineLobbyWait: {
-        if (state.lobbySubState == LobbySubState::Setup)
-            renderLobbySetup(state);
-        else
-            renderLobbyWait(state);
-        break;
-    }
-    case AppScene::InGame: {
-        const auto s = state.serverState;
-        if (s == Protocol::UserState::Victory || s == Protocol::UserState::Defeat)
-            renderGameOver(state);
-        else if (s == Protocol::UserState::None || s == Protocol::UserState::PlacementPhase)
-            renderPlacement(state);
-        else
-            renderGame(state);
-        break;
-    }
+        case AppScene::TitleScreen:
+            renderTitleScreen(state);
+            break;
+        case AppScene::MainMenu:
+            renderMainMenu(state);
+            break;
+        case AppScene::OnlineLobbyWait: {
+            if (state.lobbySubState == LobbySubState::Setup) renderLobbySetup(state);
+            else renderLobbyWait(state);
+            break;
+        }
+        case AppScene::InGame: {
+            const auto s = state.serverState;
+            if (s == Protocol::UserState::Victory || s == Protocol::UserState::Defeat) renderGameOver(state);
+            else if (s == Protocol::UserState::None || s == Protocol::UserState::PlacementPhase) renderPlacement(state);
+            else renderGame(state);
+            break;
+        }
     }
 
-    if (m_showSettingsModal) {
-        renderSettingsModal(state);
-    }
+    if (m_showSettingsModal) renderSettingsModal(state);
+    if (m_showExitConfirm) renderExitConfirmModal();
+    if (m_showDifficultyModal) renderDifficultyModal();
 
-    if (m_showExitConfirm) {
-        renderExitConfirmModal();
-    }
-
-    if (m_showDifficultyModal) {
-        renderDifficultyModal();
-    }
-
+    EndMode2D();
     EndTextureMode();
 
     BeginDrawing();
@@ -429,68 +1052,55 @@ void GraphicalView::render(const ClientState& state) {
 
 // ------------------------------------------------------------------ Menu section renderers
 
-void GraphicalView::renderTitleScreen(const ClientState& state) {
+void GraphicalView::renderTitleScreen(const ClientState& /*state*/) {
     Vector2 mouse = getVirtualMousePosition();
     float time = static_cast<float>(GetTime());
+    const float cx = VIRTUAL_WIDTH / 2.0f;
 
-    DrawRectangleGradientV(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT,
-                           Color{10, 20, 32, 255}, Color{5, 10, 18, 255});
-    for (int y = 200; y < VIRTUAL_HEIGHT - 80; y += 40) {
-        DrawLine(0, y, VIRTUAL_WIDTH, y, Color{25, 45, 65, 80});
-    }
+    drawTrackedC("CLASH OF THE DREADNOUGHTS", cx, 128, 20, 6.0f, COL_ACCENT);
+    drawTitleText("BATTLESHIP", cx, 160, 96, 12.0f, COL_TEXT);
 
-    const char* subtitle = "* * *   CLASH OF THE DREADNOUGHTS   * * *";
-    int subSize = 20;
-    DrawText(subtitle, (VIRTUAL_WIDTH - MeasureText(subtitle, subSize)) / 2, 190, subSize, SKYBLUE);
+    // decorative rule under the title
+    float rw = 360.0f;
+    DrawRectangleRec(Rectangle{cx - rw / 2, 278, rw, 2}, Fade(COL_ACCENT, 0.55f));
+    DrawPoly(Vector2{cx, 279}, 4, 6.0f, 45.0f, COL_ACCENT);
 
-    const char* title = "B A T T L E S H I P";
-    int titleSize = 58;
-    int titleW = MeasureText(title, titleSize);
-    int titleBoxW = titleW + 60;
-    int titleBoxH = 90;
-    int titleBoxX = (VIRTUAL_WIDTH - titleBoxW) / 2;
-    int titleBoxY = 240;
-
-    DrawRectangle(titleBoxX, titleBoxY, titleBoxW, titleBoxH, Color{18, 30, 44, 230});
-    DrawRectangleLinesEx(Rectangle{static_cast<float>(titleBoxX), static_cast<float>(titleBoxY),
-                                   static_cast<float>(titleBoxW), static_cast<float>(titleBoxH)},
-                         2, SKYBLUE);
-    DrawText(title, (VIRTUAL_WIDTH - titleW) / 2, titleBoxY + 16, titleSize, RAYWHITE);
-
-    float pulseAlpha = 0.35f + 0.65f * (0.5f * (std::sin(time * 3.5f) + 1.0f));
-    const char* prompt = "[ PRESS ANY BUTTON TO PLAY ]";
-    int promptSize = 24;
-    Color promptColor = Fade(RAYWHITE, pulseAlpha);
-    DrawText(prompt, (VIRTUAL_WIDTH - MeasureText(prompt, promptSize)) / 2, 420, promptSize, promptColor);
+    float pulse = 0.35f + 0.65f * (0.5f * (std::sin(time * 3.5f) + 1.0f));
+    drawTC("PRESS ANY KEY TO PLAY", cx, 540, 24, Fade(COL_TEXT, pulse));
 
     Rectangle cogBounds{40.0f, static_cast<float>(VIRTUAL_HEIGHT - 65), 140.0f, 32.0f};
     bool cogHover = CheckCollisionPointRec(mouse, cogBounds);
     drawSettingsTriggerButton(40.0f, VIRTUAL_HEIGHT - 65.0f);
 
-    DrawText("[F / F11: Fullscreen]", 40, VIRTUAL_HEIGHT - 32, 16, DARKGRAY);
-    const char* version = "Version 1.0";
-    DrawText(version, VIRTUAL_WIDTH - MeasureText(version, 16) - 40, VIRTUAL_HEIGHT - 32, 16, DARKGRAY);
+    drawT("F / F11  -  Fullscreen", 40, VIRTUAL_HEIGHT - 30, 16, COL_TEXT_DIM);
+    drawTR("Version 1.0", VIRTUAL_WIDTH - 40.0f, VIRTUAL_HEIGHT - 30, 16, COL_TEXT_DIM);
 
     bool keyPressed = (GetKeyPressed() > 0) && !IsKeyPressed(KEY_F) && !IsKeyPressed(KEY_F11);
     bool mouseClicked = IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && !cogHover;
-
 
     if (!m_showSettingsModal && (keyPressed || mouseClicked)) {
         if (m_owner) m_owner->goToMenu();
     }
 }
 
-void GraphicalView::renderMainMenu(const ClientState& state) {
-    const char* title = "BATTLESHIP";
-    DrawText(title, (VIRTUAL_WIDTH - MeasureText(title, 96)) / 2, VIRTUAL_HEIGHT / 4, 96, SKYBLUE);
+void GraphicalView::renderMainMenu(const ClientState& /*state*/) {
+    const float cx = VIRTUAL_WIDTH / 2.0f;
+    drawTitleText("BATTLESHIP", cx, 62, 76, 10.0f, COL_TEXT);
+    drawTrackedC("NAVAL COMBAT", cx, 150, 18, 8.0f, COL_ACCENT);
 
     Vector2 mouse = getVirtualMousePosition();
-    float bw = 280.f, bh = 50.f, bx = (VIRTUAL_WIDTH - bw) / 2.f;
-    float by = VIRTUAL_HEIGHT / 2.f - 60.f;
+
+    const float panelW = 360.0f, panelH = 330.0f;
+    Rectangle panel{(VIRTUAL_WIDTH - panelW) / 2.0f, 205.0f, panelW, panelH};
+    drawPanel(panel, 18);
+
+    float bw = 280.f, bh = 50.f, bx = panel.x + (panelW - bw) / 2.0f;
+    float by = panel.y + 34.0f;
+    const float step = 66.0f;
 
     Rectangle btnCreate{bx, by, bw, bh};
-    bool hovCreate = !m_showSettingsModal && !m_showDifficultyModal && CheckCollisionPointRec(mouse, btnCreate);
-    drawButton(btnCreate, "Create Lobby", hovCreate);
+    bool hovCreate = !m_showSettingsModal && !m_showDifficultyModal && !m_showRulesModal && CheckCollisionPointRec(mouse, btnCreate);
+    drawButton(btnCreate, "Create Lobby", hovCreate, ButtonStyle::Primary);
     if (hovCreate && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         playClick();
         m_isCreating = true;
@@ -498,9 +1108,9 @@ void GraphicalView::renderMainMenu(const ClientState& state) {
         if (m_owner) m_owner->openLobbySetup();
     }
 
-    Rectangle btnJoin{bx, by + 65.f, bw, bh};
-    bool hovJoin = !m_showSettingsModal && !m_showDifficultyModal && CheckCollisionPointRec(mouse, btnJoin);
-    drawButton(btnJoin, "Join Lobby", hovJoin);
+    Rectangle btnJoin{bx, by + step, bw, bh};
+    bool hovJoin = !m_showSettingsModal && !m_showDifficultyModal && !m_showRulesModal && CheckCollisionPointRec(mouse, btnJoin);
+    drawButton(btnJoin, "Join Lobby", hovJoin, ButtonStyle::Primary);
     if (hovJoin && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         playClick();
         m_isCreating = false;
@@ -508,68 +1118,82 @@ void GraphicalView::renderMainMenu(const ClientState& state) {
         if (m_owner) m_owner->openLobbySetup();
     }
 
-    Rectangle btnBot{bx, by + 130.f, bw, bh};
-    bool hovBot = !m_showSettingsModal && !m_showDifficultyModal && CheckCollisionPointRec(mouse, btnBot);
-    drawButton(btnBot, "Play vs Bot", hovBot);
+    Rectangle btnBot{bx, by + step * 2, bw, bh};
+    bool hovBot = !m_showSettingsModal && !m_showDifficultyModal && !m_showRulesModal && CheckCollisionPointRec(mouse, btnBot);
+    drawButton(btnBot, "Play vs Bot", hovBot, ButtonStyle::Primary);
     if (hovBot && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         playClick();
         m_showDifficultyModal = true;
         m_difficultyModalJustOpened = true;
     }
 
-    Rectangle btnExit{(VIRTUAL_WIDTH - bw) / 2.0f, by + 195.0f, bw, bh};
-    bool hovExit = !m_showSettingsModal && !m_showDifficultyModal && CheckCollisionPointRec(mouse, btnExit);
-    drawButton(btnExit, "Exit Game", hovExit);
+    
+
+    Rectangle btnExit{bx, by + step * 3, bw, bh};
+    bool hovExit = !m_showSettingsModal && !m_showDifficultyModal && !m_showRulesModal && CheckCollisionPointRec(mouse, btnExit);
+    drawButton(btnExit, "Exit Game", hovExit, ButtonStyle::Danger);
     if (hovExit && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-        playClickQuit();
         if (m_owner) m_owner->requestExit();
     }
 
-    if (!m_showSettingsModal && !m_showDifficultyModal) {
+    if (!m_showSettingsModal && !m_showDifficultyModal && !m_showRulesModal) {
         drawSettingsTriggerButton(40.0f, VIRTUAL_HEIGHT - 65.0f);
+
+        // "How to Play" link, same style as Settings, placed to its right
+        Rectangle rulesBounds{180.0f, VIRTUAL_HEIGHT - 65.0f, 140.0f, 30.0f};
+        bool hovRules = CheckCollisionPointRec(mouse, rulesBounds);
+        if (hovRules) fillRounded(rulesBounds, 15, Fade(COL_ACCENT, 0.12f));
+        Color c = hovRules ? COL_ACCENT : COL_TEXT_DIM;
+        DrawRing(Vector2{rulesBounds.x + 16.0f, rulesBounds.y + 15.0f}, 8.0f, 9.5f, 0, 360, 24, c);
+        drawTC("?", rulesBounds.x + 16.0f, rulesBounds.y + 7.0f, 14, c);
+        drawT("How to Play", rulesBounds.x + 36.0f, rulesBounds.y + 5.0f, 18, c);
+        if (hovRules && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+            playClick();
+            m_showRulesModal = true;
+        }
     }
+    if (m_showRulesModal) renderRulesModal();
 }
 
-void GraphicalView::renderLobbySetup(const ClientState& state) {
+void GraphicalView::renderLobbySetup(const ClientState& /*state*/) {
+    const float cx = VIRTUAL_WIDTH / 2.0f;
     const char* heading = m_isCreating ? "CREATE LOBBY" : "JOIN LOBBY";
-    DrawText(heading, (VIRTUAL_WIDTH - MeasureText(heading, 32)) / 2, 80, 32, SKYBLUE);
+    drawTitleText(heading, cx, 62, 40, 6.0f, COL_TEXT);
 
     Vector2 mouse = getVirtualMousePosition();
-    float fw = 340.f, fh = 40.f, fx = (VIRTUAL_WIDTH - fw) / 2.f;
+    const float pw = 440.0f, py = 140.0f;
+    const float px = (VIRTUAL_WIDTH - pw) / 2.0f;
+    float nextY = py + (m_isCreating ? 188.0f : 216.0f);
+    const float panelH = m_isCreating ? 340.0f : 344.0f;
+    drawPanel(Rectangle{px, py, pw, panelH}, 18);
 
-    DrawText("Server IP:", (int)fx, 195, 20, RAYWHITE);
-    Rectangle ipBox{fx, 220.f, fw, fh};
+    float fw = pw - 80.0f, fh = 44.0f, fx = px + 40.0f;
+
+    drawT("SERVER IP", fx, py + 28, 16, COL_TEXT_DIM);
+    Rectangle ipBox{fx, py + 52.f, fw, fh};
     bool ipSel = (m_activeInputField == 0);
-    DrawRectangleRec(ipBox, Color{10, 20, 35, 255});
-    DrawRectangleLinesEx(ipBox, 2, ipSel ? SKYBLUE : LIGHTGRAY);
-    DrawText(m_ipInput.c_str(), (int)(ipBox.x + 8), (int)(ipBox.y + 10), 20, RAYWHITE);
+    drawInputBox(ipBox, m_ipInput, ipSel, "e.g. 127.0.0.1");
     if (!m_showSettingsModal && CheckCollisionPointRec(mouse, ipBox) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
         m_activeInputField = 0;
     if (ipSel && !m_showSettingsModal)
         handleTextInput(m_ipInput, 64);
 
-    float nextY = 290.f;
-
     if (!m_isCreating) {
-        DrawText("Lobby Code:", (int)fx, (int)nextY - 5, 20, RAYWHITE);
-        Rectangle codeBox{fx, nextY + 20.f, fw, fh};
+        drawT("LOBBY CODE", fx, py + 124, 16, COL_TEXT_DIM);
+        Rectangle codeBox{fx, py + 148.f, fw, fh};
         bool codeSel = (m_activeInputField == 1);
-        DrawRectangleRec(codeBox, Color{10, 20, 35, 255});
-        DrawRectangleLinesEx(codeBox, 2, codeSel ? SKYBLUE : LIGHTGRAY);
-        DrawText(m_codeInput.c_str(), (int)(codeBox.x + 8), (int)(codeBox.y + 10), 20, RAYWHITE);
+        drawInputBox(codeBox, m_codeInput, codeSel, "6-character code");
         if (!m_showSettingsModal && CheckCollisionPointRec(mouse, codeBox) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT))
             m_activeInputField = 1;
         if (codeSel && !m_showSettingsModal)
             handleTextInput(m_codeInput, 6);
-        nextY += 80.f;
     } else {
-        drawBoardSizeSelector(VIRTUAL_WIDTH / 2.0f, nextY, !m_showSettingsModal);
-        nextY += 70.f;
+        drawBoardSizeSelector(VIRTUAL_WIDTH / 2.0f, py + 118.0f, !m_showSettingsModal);
     }
 
-    Rectangle btnConn{(VIRTUAL_WIDTH - 220.f) / 2.f, nextY + 20.f, 220.f, 45.f};
+    Rectangle btnConn{px + (pw - 300.f) / 2.f, nextY, 300.f, 46.f};
     bool hovConn = !m_showSettingsModal && CheckCollisionPointRec(mouse, btnConn);
-    drawButton(btnConn, m_isCreating ? "Connect & Create" : "Connect & Join", hovConn);
+    drawButton(btnConn, m_isCreating ? "Connect & Create" : "Connect & Join", hovConn, ButtonStyle::Primary);
     if (hovConn && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && !m_ipInput.empty()) {
         playClick();
         if (m_owner) {
@@ -580,40 +1204,51 @@ void GraphicalView::renderLobbySetup(const ClientState& state) {
         }
     }
 
-    Rectangle btnBack{(VIRTUAL_WIDTH - 200.f) / 2.f, nextY + 80.f, 200.f, 45.f};
+    Rectangle btnBack{px + (pw - 300.f) / 2.f, nextY + 58.f, 300.f, 42.f};
     bool hovBack = !m_showSettingsModal && CheckCollisionPointRec(mouse, btnBack);
     drawButton(btnBack, "Back to Menu", hovBack);
     if (hovBack && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         playClickMenu();
-        m_owner->resetToMenu();
+        if (m_owner) m_owner->resetToMenu();
     }
+
+    drawSettingsTriggerButton(40.0f, VIRTUAL_HEIGHT - 65.0f);
 }
 
 void GraphicalView::renderLobbyWait(const ClientState& state) {
-    const auto sub = state.lobbySubState;
+    const auto sub   = state.lobbySubState;
     const auto& code = state.lobbyCode;
     const auto& err  = state.lobbyError;
+    const float cx = VIRTUAL_WIDTH / 2.0f, t = static_cast<float>(GetTime());
+
+    const float pw = 560.0f, ph = 370.0f, py = 130.0f;
+    Rectangle panel{(VIRTUAL_WIDTH - pw) / 2.0f, py, pw, ph};
+    drawPanel(panel, 18, COL_PANEL, sub == LobbySubState::Error ? COL_BAD : COL_PANEL_EDGE);
 
     if (sub == LobbySubState::Connecting) {
-        DrawText("Connecting...", (VIRTUAL_WIDTH - MeasureText("Connecting...", 28)) / 2, 300, 28, RAYWHITE);
+        drawSpinner(Vector2{cx, py + 120}, 30, t, COL_ACCENT);
+        drawTC("Connecting...", cx, py + 175, 26, COL_TEXT);
     } else if (sub == LobbySubState::ShowCode) {
-        const char* h = "LOBBY CREATED";
-        DrawText(h, (VIRTUAL_WIDTH - MeasureText(h, 32)) / 2, 120, 32, SKYBLUE);
-        const char* sub1 = "Share this code with your opponent:";
-        DrawText(sub1, (VIRTUAL_WIDTH - MeasureText(sub1, 20)) / 2, 200, 20, RAYWHITE);
-        DrawText(code.c_str(), (VIRTUAL_WIDTH - MeasureText(code.c_str(), 64)) / 2, 240, 64, YELLOW);
-        const char* sub2 = "Waiting for opponent to join...";
-        DrawText(sub2, (VIRTUAL_WIDTH - MeasureText(sub2, 20)) / 2, 340, 20, LIGHTGRAY);
+        drawTC("LOBBY CREATED", cx, py + 28, 30, COL_TEXT);
+        drawTC("Share this code with your opponent", cx, py + 74, 18, COL_TEXT_DIM);
+
+        Rectangle codeBox{cx - 170, py + 108, 340, 96};
+        fillRounded(codeBox, 14, COL_INPUT);
+        strokeRounded(codeBox, 14, 2.0f, COL_ACCENT);
+        drawTrackedC(code.c_str(), cx, codeBox.y + 18, 60, 10.0f, COL_WARN);
+
+        drawSpinner(Vector2{cx - 130, py + 244}, 11, t, COL_ACCENT);
+        drawTC("Waiting for opponent to join...", cx + 10, py + 233, 20, COL_TEXT_DIM);
     } else if (sub == LobbySubState::Waiting) {
-        const char* msg = "Joined! Waiting for game to start...";
-        DrawText(msg, (VIRTUAL_WIDTH - MeasureText(msg, 22)) / 2, 300, 22, RAYWHITE);
+        drawSpinner(Vector2{cx, py + 120}, 30, t, COL_ACCENT);
+        drawTC("Joined! Waiting for game to start...", cx, py + 175, 24, COL_TEXT);
     } else if (sub == LobbySubState::Error) {
-        DrawText("Error", (VIRTUAL_WIDTH - MeasureText("Error", 28)) / 2, 250, 28, RED);
-        DrawText(err.c_str(), (VIRTUAL_WIDTH - MeasureText(err.c_str(), 20)) / 2, 295, 20, LIGHTGRAY);
+        drawTC("CONNECTION ERROR", cx, py + 90, 30, COL_BAD);
+        drawTC(err.c_str(), cx, py + 145, 20, COL_TEXT_DIM);
     }
 
     Vector2 mouse = getVirtualMousePosition();
-    Rectangle btnBack{(VIRTUAL_WIDTH - 200.f) / 2.f, 430.f, 200.f, 45.f};
+    Rectangle btnBack{cx - 120.f, py + ph - 72.f, 240.f, 44.f};
     bool hovBack = !m_showSettingsModal && CheckCollisionPointRec(mouse, btnBack);
     drawButton(btnBack, "Back to Menu", hovBack);
     if (hovBack && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
@@ -638,24 +1273,20 @@ void GraphicalView::randomizeLocalFleet() {
 
 void GraphicalView::drawLocalBoard(int startX, int startY, const Board& board) {
     const int n = board.size();
-    const int cell_size = cellSize(n);
-    for (int y = 0; y < n; ++y) {
-        for (int x = 0; x < n; ++x) {
-            Rectangle cell{(float)(startX + x * cell_size), (float)(startY + y * cell_size),
-                           (float)cell_size, (float)cell_size};
-            Color fill = Color{20, 40, 60, 255};
-            CellState cs = board.getCell(x, y);
-            if (cs != CellState::Empty && cs != CellState::Hit && cs != CellState::Miss)
-                fill = DARKGRAY;
-            DrawRectangleRec(cell, fill);
-            DrawRectangleLinesEx(cell, 1, Color{50, 75, 100, 255});
-        }
-    }
+    std::vector<int> cells(n * n, static_cast<int>(CellState::Empty));
+    for (int y = 0; y < n; ++y)
+        for (int x = 0; x < n; ++x)
+            cells[y * n + x] = static_cast<int>(board.getCell(x, y));
+    drawGrid(startX, startY, cells, n, false, false);
 }
 
-void GraphicalView::renderPlacement(const ClientState& state) {
+void GraphicalView::renderPlacement(const ClientState& /*state*/) {
+    const bool inputOK = !m_showSettingsModal && !m_showExitConfirm;
+    const float cx = VIRTUAL_WIDTH / 2.0f;
+    Vector2 mouse = getVirtualMousePosition();
+
     Rectangle btnLeave{20.f, 20.f, 100.f, 35.f};
-    bool hovLeave = !m_showSettingsModal && !m_showExitConfirm && CheckCollisionPointRec(getVirtualMousePosition(), btnLeave);
+    bool hovLeave = inputOK && CheckCollisionPointRec(mouse, btnLeave);
     drawButton(btnLeave, "< Menu", hovLeave);
     if (hovLeave && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         playClick();
@@ -663,8 +1294,10 @@ void GraphicalView::renderPlacement(const ClientState& state) {
     }
 
     if (m_placementSent) {
-        const char* msg = "Fleet deployed — waiting for opponent...";
-        DrawText(msg, (VIRTUAL_WIDTH - MeasureText(msg, 22)) / 2, VIRTUAL_HEIGHT / 2 - 11, 22, YELLOW);
+        Rectangle p{cx - 280, VIRTUAL_HEIGHT / 2.0f - 90, 560, 180};
+        drawPanel(p, 18);
+        drawSpinner(Vector2{cx, p.y + 55}, 24, static_cast<float>(GetTime()), COL_WARN);
+        drawTC("Fleet deployed - waiting for opponent...", cx, p.y + 105, 22, COL_WARN);
         return;
     }
 
@@ -673,7 +1306,7 @@ void GraphicalView::renderPlacement(const ClientState& state) {
                                      ? Orientation::Vertical
                                      : Orientation::Horizontal;
 
-    DrawText("FLEET DEPLOYMENT", (VIRTUAL_WIDTH - MeasureText("FLEET DEPLOYMENT", 30)) / 2, 35, 30, SKYBLUE);
+    drawTitleText("FLEET DEPLOYMENT", cx, 22, 36, 6.0f, COL_TEXT);
 
     std::optional<ShipType> currentType;
     if (m_pendingPlacements.size() < standardFleet.size())
@@ -683,11 +1316,10 @@ void GraphicalView::renderPlacement(const ClientState& state) {
         Ship tmp(*currentType, m_placementOrientation);
         std::string msg = "Place your ";
         msg += tmp.name();
-        msg += " (Length: " + std::to_string(tmp.length()) + "). [R] to rotate.";
-        DrawText(msg.c_str(), (VIRTUAL_WIDTH - MeasureText(msg.c_str(), 20)) / 2, 80, 20, YELLOW);
+        msg += "  (length " + std::to_string(tmp.length()) + ")   -   [R] rotate";
+        drawTC(msg.c_str(), cx, 78, 20, COL_WARN);
     } else {
-        const char* msg = "All ships placed! Click Confirm to send.";
-        DrawText(msg, (VIRTUAL_WIDTH - MeasureText(msg, 20)) / 2, 80, 20, GREEN);
+        drawTC("All ships placed! Press Confirm to send.", cx, 78, 20, COL_GOOD);
     }
 
     const int n = m_localBoard.size();
@@ -699,391 +1331,336 @@ void GraphicalView::renderPlacement(const ClientState& state) {
 
     drawLocalBoard(gx, gy, m_localBoard);
 
-    Vector2 mouse = getVirtualMousePosition();
-
+    // Ghost preview
     if (currentType) {
         Ship preview(*currentType, m_placementOrientation);
         int hx = (int)(mouse.x - gx) / cell_size;
         int hy = (int)(mouse.y - gy) / cell_size;
         if (hx >= 0 && hx < n && hy >= 0 && hy < n) {
             bool valid = m_localBoard.canPlaceShip(preview, {hx, hy});
-            Color ghost = valid ? Color{0, 220, 100, 120} : Color{220, 40, 40, 120};
+            Color ghost = valid ? Color{0, 220, 120, 140} : Color{235, 60, 60, 140};
             bool horiz = (m_placementOrientation == Orientation::Horizontal);
             for (int i = 0; i < preview.length(); ++i) {
-                int cx = horiz ? hx + i : hx;
-                int cy = horiz ? hy : hy + i;
-                if (cx < n && cy < n)
-                    DrawRectangle(gx + cx * cell_size, gy + cy * cell_size, cell_size, cell_size, ghost);
+                int px = horiz ? hx + i : hx, py = horiz ? hy : hy + i;
+                if (px < n && py < n) {
+                    Rectangle r{(float)(gx + px * cell_size + 2), (float)(gy + py * cell_size + 2), (float)cell_size - 4, (float)cell_size - 4};
+                    fillRounded(r, 6, ghost);
+                    strokeRounded(r, 6, 1.5f, WHITE);
+                }
             }
-            if (!m_showSettingsModal && !m_showExitConfirm && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && valid) {
+            if (inputOK && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && valid) {
                 auto ship = std::make_shared<Ship>(*currentType, m_placementOrientation);
                 m_localBoard.placeShip(ship, {hx, hy});
-                m_pendingPlacements.push_back({(int)*currentType, hx, hy,
-                                                   m_placementOrientation == Orientation::Horizontal ? 0 : 1});
+                m_pendingPlacements.push_back({(int)*currentType, hx, hy, m_placementOrientation == Orientation::Horizontal ? 0 : 1});
             }
         }
     }
 
-    Rectangle btnAuto{(float)(gx + gw + 30), (float)(gy + 50), 160.f, 40.f};
-    bool hovAuto = !m_showSettingsModal && !m_showExitConfirm && CheckCollisionPointRec(mouse, btnAuto);
-    drawButton(btnAuto, "Auto-Deploy", hovAuto);
-    if (hovAuto && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-        playClick();
-        randomizeLocalFleet();
-    }
+    // Fleet roster (left)
+    {
+        const float rowH = 54.0f;
+        Rectangle p{90.0f, (float)gy - 34.0f, 270.0f, 56.0f + rowH * (float)standardFleet.size()};
+        drawPanel(p, 14);
+        drawT("FLEET", p.x + 20, p.y + 16, 18, COL_ACCENT);
+        for (size_t i = 0; i < standardFleet.size(); ++i) {
+            Ship s(standardFleet[i], Orientation::Horizontal);
+            bool placed = (i < m_pendingPlacements.size()), current = (i == m_pendingPlacements.size());
+            float ry = p.y + 50.0f + rowH * (float)i;
 
-    if (m_pendingPlacements.size() == standardFleet.size()) {
-        Rectangle btnConf{(float)(gx + gw + 30), (float)(gy + 110), 160.f, 40.f};
-        bool hovConf = !m_showSettingsModal && !m_showExitConfirm && CheckCollisionPointRec(mouse, btnConf);
-        drawButton(btnConf, "Confirm", hovConf);
-        if (hovConf && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-            playClick();
-            if (m_owner && m_owner->sendPlacement(m_pendingPlacements))
-                m_placementSent = true;
+            if (current) {
+                fillRounded(Rectangle{p.x + 8, ry - 4, p.width - 16, rowH - 6}, 8, Fade(COL_ACCENT, 0.14f));
+                strokeRounded(Rectangle{p.x + 8, ry - 4, p.width - 16, rowH - 6}, 8, 1.5f, COL_ACCENT);
+            }
+            Color tc = placed ? COL_TEXT_DIM : COL_TEXT;
+            const std::string shipName(s.name());
+            drawT(shipName.c_str(), p.x + 20, ry + 2, 18, tc);
+            for (int k = 0; k < s.length(); ++k)
+                fillRounded(Rectangle{p.x + 20 + k * 17.0f, ry + 26, 15, 12}, 3,
+                            placed ? COL_GOOD : (current ? COL_ACCENT : Color{70, 92, 114, 255}));
+
+            if (placed) drawTR("DEPLOYED", p.x + p.width - 20, ry + 4, 14, COL_GOOD);
         }
     }
 
-    DrawText("Orientation: [R] to Rotate", gx, gy + gw + 25, 18, RAYWHITE);
-    DrawText(m_placementOrientation == Orientation::Horizontal ? "(Horizontal)" : "(Vertical)",
-             gx + 230, gy + gw + 25, 18, SKYBLUE);
+    // Command panel (right)
+    {
+        Rectangle p{(float)(gx + gw + 44), (float)gy - 34.0f, 230.0f, 272.0f};
+        drawPanel(p, 14);
+        drawT("COMMAND", p.x + 20, p.y + 16, 18, COL_ACCENT);
+
+        Rectangle btnAuto{p.x + 25, p.y + 54, 180, 44};
+        bool hovAuto = inputOK && CheckCollisionPointRec(mouse, btnAuto);
+        drawButton(btnAuto, "Auto-Deploy", hovAuto);
+        if (hovAuto && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+            playClick();
+            randomizeLocalFleet();
+        }
+
+        Rectangle btnClear{p.x + 25, p.y + 110, 180, 44};
+        bool hovClear = inputOK && CheckCollisionPointRec(mouse, btnClear);
+        drawButton(btnClear, "Clear", hovClear);
+        if (hovClear && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+            playClickMenu();
+            resetPlacementState(m_localBoard.size());
+        }
+
+        if (m_pendingPlacements.size() == standardFleet.size()) {
+            Rectangle btnConf{p.x + 25, p.y + 182, 180, 50};
+            bool hovConf = inputOK && CheckCollisionPointRec(mouse, btnConf);
+            drawButton(btnConf, "Confirm", hovConf, ButtonStyle::Primary);
+            if (hovConf && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+                playClick();
+                if (m_owner && m_owner->sendPlacement(m_pendingPlacements))
+                    m_placementSent = true;
+            }
+        } else {
+            drawTC("Place all ships to confirm", p.x + p.width / 2.0f, p.y + 200, 15, COL_TEXT_DIM);
+        }
+    }
+
+    // Orientation pill
+    {
+        std::string o = std::string("[R] Rotate:  ") +
+                        (m_placementOrientation == Orientation::Horizontal ? "Horizontal" : "Vertical");
+        float w = textW(o.c_str(), 18) + 40.0f;
+        Rectangle pill{cx - w / 2.0f, (float)(gy + gw + 30), w, 36};
+        fillRounded(pill, 18, Fade(COL_ACCENT, 0.12f));
+        strokeRounded(pill, 18, 1.5f, COL_ACCENT);
+        drawTC(o.c_str(), cx, pill.y + 8, 18, COL_TEXT);
+    }
+
+    drawSettingsTriggerButton(40.0f, VIRTUAL_HEIGHT - 65.0f);
 }
 
 void GraphicalView::drawGrid(int startX, int startY, const std::vector<int>& cells, int n, bool hideShips, bool isEnemy) {
-    const int cell_size = cellSize(n);
-    Vector2 mouse = getVirtualMousePosition();
-    for (int y = 0; y < n; ++y) {
-        for (int x = 0; x < n; ++x) {
-            int idx = y * n + x;
-            auto cs = (idx < (int)cells.size()) ? static_cast<CellState>(cells[idx]) : CellState::Empty;
-            Rectangle cell{(float)(startX + x * cell_size), (float)(startY + y * cell_size),
-                           (float)cell_size, (float)cell_size};
-            Color fill = Color{20, 40, 60, 255};
-            if (!hideShips && cs != CellState::Empty && cs != CellState::Hit && cs != CellState::Miss)
-                fill = DARKGRAY;
-            else if (cs == CellState::Hit)
-                fill = RED;
-            else if (cs == CellState::Miss)
-                fill = WHITE;
-            if (isEnemy && cs != CellState::Hit && cs != CellState::Miss && CheckCollisionPointRec(mouse, cell))
-                fill = Color{40, 80, 120, 255};
-            DrawRectangleRec(cell, fill);
-            DrawRectangleLinesEx(cell, 1, Color{50, 75, 100, 255});
+    const int cs = cellSize(n);
+    const Vector2 mouse = getVirtualMousePosition();
+    const float t = static_cast<float>(GetTime());
+    const bool inputOK = !m_showSettingsModal && !m_showExitConfirm;
+    const int gw = n * cs;
+    Rectangle frame{(float)startX - 34.0f, (float)startY - 34.0f, (float)gw + 46.0f, (float)gw + 46.0f};
+    drawPanel(frame, 12, Color{11, 22, 36, 245}, isEnemy ? Fade(COL_ACCENT, 0.7f) : COL_PANEL_EDGE);
+    for (int i = 0; i < n; ++i) {
+        char col[2] = {static_cast<char>('A' + i), 0};
+        drawTC(col, startX + i * cs + cs / 2.0f, startY - 26.0f, 15, COL_TEXT_DIM);
+        std::string row = std::to_string(i + 1);
+        drawTC(row.c_str(), startX - 17.0f, startY + i * cs + (cs - 15) / 2.0f, 15, COL_TEXT_DIM);
+    }
+    auto valAt = [&](int x, int y) {
+        int idx = y * n + x;
+        return idx < (int)cells.size() ? cells[idx] : static_cast<int>(CellState::Empty);
+    };
+    auto isShip = [&](int v) { return v != (int)CellState::Empty && v != (int)CellState::Hit && v != (int)CellState::Miss; };
+    for (int y = 0; y < n; ++y) for (int x = 0; x < n; ++x) {
+        Rectangle cell{(float)(startX + x * cs), (float)(startY + y * cs), (float)cs, (float)cs};
+        DrawRectangleRec(cell, ((x + y) & 1) ? COL_WATER_A : COL_WATER_B);
+        DrawRectangleLinesEx(cell, 1, Fade(COL_GRID, 0.55f));
+        int v = valAt(x, y);
+        if (!hideShips && isShip(v)) {
+            Rectangle hull{cell.x + 3, cell.y + 3, cell.width - 6, cell.height - 6};
+            fillRounded(hull, 6, Color{104, 126, 148, 255});
+            fillRounded(Rectangle{hull.x + 3, hull.y + 3, hull.width - 6, 4}, 2, Fade(WHITE, 0.14f));
+        }
+        Vector2 center{cell.x + cs / 2.0f, cell.y + cs / 2.0f};
+        if (v == (int)CellState::Hit) {
+            fillRounded(Rectangle{cell.x + 2, cell.y + 2, cell.width - 4, cell.height - 4}, 6, Color{120, 28, 34, 255});
+            float pulse = 0.5f + 0.5f * std::sin(t * 6.0f + x * 1.3f + y * 0.7f);
+            DrawCircleV(center, cs * 0.22f + pulse, COL_BAD);
+            DrawCircleV(center, cs * 0.1f, COL_WARN);
+        } else if (v == (int)CellState::Miss) {
+            DrawRing(center, cs * 0.2f, cs * 0.24f, 0, 360, 24, Fade(COL_ACCENT, 0.55f));
+            DrawCircleV(center, cs * 0.08f, Fade(WHITE, 0.85f));
+        } else if (isEnemy && inputOK && CheckCollisionPointRec(mouse, cell)) {
+            DrawRectangleRec(cell, Fade(COL_ACCENT, 0.22f));
+            DrawRectangleLinesEx(cell, 2, COL_ACCENT);
         }
     }
 }
 
-void GraphicalView::handleBoardClicks(int ex, int ey, int n) {
+void GraphicalView::handleBoardClicks(int ex, int ey, int n, const std::vector<int>& enemyBoard) {
     if (!IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) return;
-
-    const int cell_size = cellSize(n);
-
+    const int cs = cellSize(n);
     Vector2 mouse = getVirtualMousePosition();
-    for (int y = 0; y < n; ++y) {
-        for (int x = 0; x < n; ++x) {
-            if (CheckCollisionPointRec(mouse, { (float)(ex + x * cell_size), (float)(ey + y * cell_size), (float)cell_size, (float)cell_size })) {
-                
-                if (m_abilityMode == AbilityMode::None) {
-                    if (m_owner) m_owner->sendShot(x, y);
-                    AudioManager::instance().playSFX(SoundEffect::FireSalvo);
-                } 
-                // Toggle for sonar mode: allows user to deselect ability to avoid misfire
-                else if (m_abilityMode == AbilityMode::Sonar) {
-                    if (m_owner) 
-                        m_owner->sendAbility(static_cast<int>(Protocol::AbilityType::Sonar), x, y);
-
-                    m_abilityMode = AbilityMode::None; // Exit targeting mode
-                } 
-                // Toggle for torpedo mode: allows user to deselect ability to avoid misfire
-                else if (m_abilityMode == AbilityMode::Torpedo) {
-                    if (m_owner) 
-                        m_owner->sendAbility(static_cast<int>(Protocol::AbilityType::Torpedo), x, y,(m_abilityOrientation == Orientation::Horizontal) ? 0 : 1);
-
-                    m_abilityMode = AbilityMode::None; // Exit targeting mode
-                }
-                // Toggle for BombingRun mode: allows user to deselect ability to avoid misfire
-                else if (m_abilityMode == AbilityMode::BombingRun) {
-                    if (m_owner) 
-                        m_owner->sendAbility(static_cast<int>(Protocol::AbilityType::BombingRun), x, y,(m_abilityOrientation == Orientation::Horizontal) ? 0 : 1);
-
-                    m_abilityMode = AbilityMode::None; // Exit targeting mode
-                }
-                return;
-            }
-        }
+    int x = (int)(mouse.x - ex) / cs, y = (int)(mouse.y - ey) / cs;
+    if (x < 0 || x >= n || y < 0 || y >= n) return;
+    const int idx = y * n + x;
+    if (idx < (int)enemyBoard.size()) {
+        const CellState cell = static_cast<CellState>(enemyBoard[idx]);
+        if (cell == CellState::Hit || cell == CellState::Miss) return;
+    }
+    if (m_abilityMode == AbilityMode::None) {
+        if (m_owner) m_owner->sendShot(x, y);
+        AudioManager::instance().playSFX(SoundEffect::FireSalvo);
+    } else if (m_abilityMode == AbilityMode::Sonar) {
+        if (m_owner) m_owner->sendAbility((int)Protocol::AbilityType::Sonar, x, y);
+        m_abilityMode = AbilityMode::None;
+    } else if (m_abilityMode == AbilityMode::Torpedo) {
+        if (m_owner) m_owner->sendAbility((int)Protocol::AbilityType::Torpedo, x, y, m_abilityOrientation == Orientation::Horizontal ? 0 : 1);
+        m_abilityMode = AbilityMode::None;
+    } else if (m_abilityMode == AbilityMode::BombingRun) {
+        if (m_owner) m_owner->sendAbility((int)Protocol::AbilityType::BombingRun, x, y, m_abilityOrientation == Orientation::Horizontal ? 0 : 1);
+        m_abilityMode = AbilityMode::None;
     }
 }
 
 void GraphicalView::renderGame(const ClientState& state) {
-    const auto& status = state.statusMessage;
-
-    Color statusColor = (state.serverState == Protocol::UserState::YourTurn) ? GREEN : ORANGE;
-    DrawText(status.c_str(), (VIRTUAL_WIDTH - MeasureText(status.c_str(), 22)) / 2, 35, 22, statusColor);
+    const bool showAbilities = !state.isBotMatch;
+    const bool inputOK = !m_showSettingsModal && !m_showExitConfirm;
+    const bool myTurn = state.serverState == Protocol::UserState::YourTurn;
+    const float cx = VIRTUAL_WIDTH / 2.0f, t = (float)GetTime();
+    Vector2 mouse = getVirtualMousePosition();
+    Color statusColor = myTurn ? COL_GOOD : COL_WARN;
+    float statusW = std::max(260.0f, textW(state.statusMessage.c_str(), 22) + 70.0f);
+    Rectangle status{cx - statusW / 2, 22, statusW, 42};
+    fillRounded(status, 21, Fade(statusColor, 0.14f));
+    strokeRounded(status, 21, 1.5f, statusColor);
+    drawTC(state.statusMessage.c_str(), cx, status.y + 10, 22, statusColor);
 
     const int n = state.boardSize;
-    const int cell_size = cellSize(n);
-    int gw = n * cell_size;
-    int hgx = VIRTUAL_WIDTH / 2 - gw - 50;
-    int egx = VIRTUAL_WIDTH / 2 + 50;
-    int gy = 160;
-
-    DrawText("YOUR FLEET", hgx + 110, gy - 30, 20, RAYWHITE);
-    DrawText("RADAR / ENEMY FLEET", egx + 70, gy - 30, 20, RAYWHITE);
-
+    const int cs = cellSize(n), gw = n * cs;
+    const int hgx = VIRTUAL_WIDTH / 2 - gw - 50, egx = VIRTUAL_WIDTH / 2 + 50, gy = 160;
+    drawTC("YOUR FLEET", hgx + gw / 2.0f, gy - 70, 22, COL_TEXT);
+    drawTC("ENEMY WATERS", egx + gw / 2.0f, gy - 70, 22, myTurn ? COL_ACCENT : COL_TEXT);
     drawGrid(hgx, gy, state.yourBoard, n, false, false);
     drawGrid(egx, gy, state.enemyBoard, n, true, true);
 
-    // --- ENEMY SONAR PULSATING VISUAL ---
-    if (state.lastAbilityType == static_cast<int>(Protocol::AbilityType::Sonar) && 
-        state.lastAbilityX != -1 && 
-        state.localPlayerIdx != -1 &&
-        state.lastShooter != state.localPlayerIdx) // Checks if the enemy used it
-    {
-        // Pulse effect using sin() based on game time
-        float time = (float)GetTime();
-        float pulse = (sinf(time * 4.0f) + 1.0f) / 2.0f; // 0.0 to 1.0
-        Color sonarColor = Fade(YELLOW, 0.3f + 0.7f * pulse); // Pulses between dim and bright
-
-        int cx = state.lastAbilityX;
-        int cy = state.lastAbilityY;
-
-        // Draw 3x3 area on the player's own board (hgx, gy)
-        for (int dy = -1; dy <= 1; ++dy) {
-            for (int dx = -1; dx <= 1; ++dx) {
-                int drawX = cx + dx;
-                int drawY = cy + dy;
-                if (drawX >= 0 && drawX < n && drawY >= 0 && drawY < n) {
-                    // Draw filled translucent box + outline
-                    Rectangle cell{
-                        (float)(hgx + drawX * cell_size), 
-                        (float)(gy + drawY * cell_size), 
-                        (float)cell_size, 
-                        (float)cell_size
-                    };
-                    DrawRectangleRec(cell, Fade(sonarColor, 0.2f));
-                    DrawRectangleLinesEx(cell, 2, sonarColor);
-                }
+    if (state.lastAbilityType == (int)Protocol::AbilityType::Sonar && state.lastAbilityX != -1) {
+        bool iShot = state.lastShooter == state.localPlayerIdx;
+        int bx = iShot ? egx : hgx;
+        float pulse = (std::sin(t * 4.0f) + 1.0f) / 2.0f;
+        Color sonar = Fade(COL_WARN, 0.4f + 0.6f * pulse);
+        for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) {
+            int x = state.lastAbilityX + dx, y = state.lastAbilityY + dy;
+            if (x >= 0 && x < n && y >= 0 && y < n) {
+                Rectangle cell{(float)(bx + x * cs), (float)(gy + y * cs), (float)cs, (float)cs};
+                DrawRectangleRec(cell, Fade(sonar, 0.2f)); DrawRectangleLinesEx(cell, 2, sonar);
             }
         }
     }
-
-    // --- ABILITY INPUT & UI ---
-    if (!m_showSettingsModal && !m_showExitConfirm && state.serverState == Protocol::UserState::YourTurn) {
-        // Toggle Sonar
-        if (IsKeyPressed(KEY_SPACE) && abilityAvailable(state, Protocol::AbilityType::Sonar)) {
-            m_abilityMode = (m_abilityMode == AbilityMode::Sonar) ? AbilityMode::None : AbilityMode::Sonar;
-            AudioManager::instance().playSFX(SoundEffect::Sonar);
+    if (inputOK && myTurn) {
+        if (showAbilities) {
+            if (IsKeyPressed(KEY_SPACE) && abilityAvailable(state, Protocol::AbilityType::Sonar)) m_abilityMode = m_abilityMode == AbilityMode::Sonar ? AbilityMode::None : AbilityMode::Sonar;
+            if (IsKeyPressed(KEY_T) && abilityAvailable(state, Protocol::AbilityType::Torpedo)) m_abilityMode = m_abilityMode == AbilityMode::Torpedo ? AbilityMode::None : AbilityMode::Torpedo;
+            if (IsKeyPressed(KEY_B) && abilityAvailable(state, Protocol::AbilityType::BombingRun)) m_abilityMode = m_abilityMode == AbilityMode::BombingRun ? AbilityMode::None : AbilityMode::BombingRun;
+            if ((m_abilityMode == AbilityMode::Torpedo || m_abilityMode == AbilityMode::BombingRun) && IsKeyPressed(KEY_R))
+                m_abilityOrientation = m_abilityOrientation == Orientation::Horizontal ? Orientation::Vertical : Orientation::Horizontal;
+            if (IsKeyPressed(KEY_ESCAPE)) m_abilityMode = AbilityMode::None;
         }
-
-        // Toggle Torpedo
-        if (IsKeyPressed(KEY_T) && abilityAvailable(state, Protocol::AbilityType::Torpedo)) {
-            m_abilityMode = (m_abilityMode == AbilityMode::Torpedo) ? AbilityMode::None : AbilityMode::Torpedo;
-            AudioManager::instance().playSFX(SoundEffect::ButtonClick);
-        }
-        // Rotate Torpedo
-        if (m_abilityMode == AbilityMode::Torpedo && IsKeyPressed(KEY_R)) {
-            m_abilityOrientation = (m_abilityOrientation == Orientation::Horizontal) ? Orientation::Vertical : Orientation::Horizontal;
-        }
-
-        // Toggle BombingRun
-        if (IsKeyPressed(KEY_B) && abilityAvailable(state, Protocol::AbilityType::BombingRun)) {
-            m_abilityMode = (m_abilityMode == AbilityMode::BombingRun) ? AbilityMode::None : AbilityMode::BombingRun;
-            AudioManager::instance().playSFX(SoundEffect::BombingRun);
-        }
-        // Rotate BombingRun (NEW)
-        if (m_abilityMode == AbilityMode::BombingRun && IsKeyPressed(KEY_R)) {
-            m_abilityOrientation = (m_abilityOrientation == Orientation::Horizontal) ? Orientation::Vertical : Orientation::Horizontal;
-        }
-
-        // Cancel
-        if (IsKeyPressed(KEY_ESCAPE)) m_abilityMode = AbilityMode::None;
-
-        // Handle clicks (now aware of ability mode)
-        handleBoardClicks(egx, gy, n);
-
-        // --- PREVIEW OVERLAYS ---
-        Vector2 mouse = getVirtualMousePosition();
-        int hx = (int)(mouse.x - egx) / cell_size;
-        int hy = (int)(mouse.y - gy) / cell_size;
-
-        if (hx >= 0 && hx < n && hy >= 0 && hy < n) {
-            if (m_abilityMode == AbilityMode::Sonar) {
-                // Draw 3x3 Sonar Preview
-                for (int dy = -1; dy <= 1; ++dy) {
-                    for (int dx = -1; dx <= 1; ++dx) {
-                        int cx = hx + dx, cy = hy + dy;
-                        if (cx >= 0 && cx < n && cy >= 0 && cy < n) {
-                            DrawRectangleLinesEx({(float)(egx + cx * cell_size), (float)(gy + cy * cell_size), 
-                                                  (float)cell_size, (float)cell_size}, 2, YELLOW);
-                        }
-                    }
-                }
-            } else if (m_abilityMode == AbilityMode::Torpedo) {
-                // Draw Torpedo Line Preview (Full Row/Column)
-                for (int i = 0; i < n; ++i) {
-                    int drawX = (m_abilityOrientation == Orientation::Horizontal) ? i : hx;
-                    int drawY = (m_abilityOrientation == Orientation::Vertical) ? i : hy;
-                    
-                    DrawRectangleLinesEx(
-                        {(float)(egx + drawX * cell_size), (float)(gy + drawY * cell_size), 
-                         (float)cell_size, (float)cell_size}, 
-                        2, RED
-                    );
-                }
-            } else if (m_abilityMode == AbilityMode::BombingRun) {
-                // Draw 3x1 Bombing Run Preview
-                for (int i = 0; i < 3; ++i) {
-                    int drawX = (m_abilityOrientation == Orientation::Horizontal) ? hx + i : hx;
-                    int drawY = (m_abilityOrientation == Orientation::Vertical) ? hy + i : hy;
-
-                    // Ensure the 3-cell strike zone stays within the board
-                    if (drawX >= 0 && drawX < n && drawY >= 0 && drawY < n) {
-                        Rectangle cell = {
-                            (float)(egx + drawX * cell_size), 
-                            (float)(gy + drawY * cell_size), 
-                            (float)cell_size, 
-                            (float)cell_size
-                        };
-                        
-                        // Draw a translucent orange fill and a solid outline
-                        DrawRectangleRec(cell, Fade(ORANGE, 0.2f));
-                        DrawRectangleLinesEx(cell, 2, ORANGE);
-                    }
+        handleBoardClicks(egx, gy, n, state.enemyBoard);
+        if (showAbilities) {
+            int hx = (int)(mouse.x - egx) / cs, hy = (int)(mouse.y - gy) / cs;
+            if (hx >= 0 && hx < n && hy >= 0 && hy < n) {
+                auto preview = [&](int x, int y, Color color) {
+                    if (x < 0 || x >= n || y < 0 || y >= n) return;
+                    Rectangle r{(float)(egx + x * cs), (float)(gy + y * cs), (float)cs, (float)cs};
+                    DrawRectangleRec(r, Fade(color, 0.18f)); DrawRectangleLinesEx(r, 2, color);
+                };
+                if (m_abilityMode == AbilityMode::Sonar) {
+                    for (int dy=-1;dy<=1;++dy) for(int dx=-1;dx<=1;++dx) preview(hx+dx,hy+dy,COL_WARN);
+                } else if (m_abilityMode == AbilityMode::Torpedo) {
+                    for(int i=0;i<n;++i) preview(m_abilityOrientation==Orientation::Horizontal?i:hx,m_abilityOrientation==Orientation::Vertical?i:hy,COL_BAD);
+                } else if (m_abilityMode == AbilityMode::BombingRun) {
+                    for(int i=0;i<3;++i) preview(m_abilityOrientation==Orientation::Horizontal?hx+i:hx,m_abilityOrientation==Orientation::Vertical?hy+i:hy,ORANGE);
                 }
             }
         }
-    } else if (state.serverState != Protocol::UserState::YourTurn) {
-        m_abilityMode = AbilityMode::None; // Reset if turn ends
-    }
+    } else if (!myTurn) m_abilityMode = AbilityMode::None;
 
     // --- ABILITY BAR ---
-    int barY = gy + gw + 30;
-    float btnW = 160.0f;
-    float btnH = 40.0f;
-    float gap = 20.0f;
-    
-    float totalW = (btnW * 3) + (gap * 2);
-    float startX = (VIRTUAL_WIDTH - totalW) / 2.0f;
+    if (showAbilities) {
+        const int barY = gy + gw + 28;
+        const float cardW = 190.0f, cardH = 60.0f, gap = 20.0f;
+        const float totalW = cardW * 3 + gap * 2;
+        const float startX = (VIRTUAL_WIDTH - totalW) / 2.0f;
 
-    // Helper to check if a ship is still alive on the board (not hit/sunk)
-    auto isShipAlive = [&](CellState shipCell) {
-        for (int val : state.yourBoard) {
-            if (val == static_cast<int>(shipCell)) return true;
+        // Helper to check if a ship is still alive on the board (not hit/sunk)
+        auto isShipAlive = [&](CellState shipCell) {
+            for (int val : state.yourBoard) if (val == static_cast<int>(shipCell)) return true;
+            return false;
+        };
+        auto abilityCard = [&](Rectangle r, const char* name, const char* hotkey, int charges, bool shipAlive,
+                            const char* shipName, bool avail, bool active, Color accent) -> bool {
+            bool hovered = inputOK && avail && myTurn && CheckCollisionPointRec(mouse, r);
+            bool disabled = !avail;
+
+            Color fill = active ? mixColor(Color{15, 29, 45, 255}, accent, 0.30f)
+                                : (hovered ? Color{28, 52, 76, 255} : Color{15, 29, 45, 255});
+            fillRounded(Rectangle{r.x, r.y + 4, r.width, r.height}, 12, Color{0, 0, 0, 90});
+            fillRounded(r, 12, fill);
+            Color edge = disabled ? Color{45, 60, 76, 255} : (active || hovered ? accent : Fade(accent, 0.55f));
+            strokeRounded(r, 12, active ? 2.5f : 1.5f, edge);
+
+            // hotkey badge
+            float bw = std::max(26.0f, textW(hotkey, 14) + 14.0f);
+            Rectangle badge{r.x + 12, r.y + 12, bw, 22};
+            fillRounded(badge, 6, disabled ? Color{30, 42, 56, 255} : Fade(accent, 0.25f));
+            drawTC(hotkey, badge.x + bw / 2.0f, badge.y + 4, 14, disabled ? COL_TEXT_DIM : COL_TEXT);
+
+            std::string title = active ? std::string("Cancel") : name;
+            drawT(title.c_str(), badge.x + bw + 10, r.y + 12, 19, disabled ? COL_TEXT_DIM : COL_TEXT);
+
+            std::string sub;
+            Color subC = COL_TEXT_DIM;
+            if (!shipAlive) {
+                sub = std::string(shipName) + " sunk";
+                subC = COL_BAD;
+            } else if (charges <= 0) {
+                sub = "Used";
+            } else {
+                sub = "Charges: " + std::to_string(charges);
+                subC = accent;
+            }
+            drawT(sub.c_str(), r.x + 14, r.y + 37, 16, subC);
+
+            return hovered && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+        };
+
+        const int sonarCharges = static_cast<int>(state.abilityCharges.size()) > 0 ? state.abilityCharges[0] : 0;
+        const int torpCharges = static_cast<int>(state.abilityCharges.size()) > 1 ? state.abilityCharges[1] : 0;
+        const int bombCharges = static_cast<int>(state.abilityCharges.size()) > 2 ? state.abilityCharges[2] : 0;
+        const bool sonarActive = (m_abilityMode == AbilityMode::Sonar);
+        const bool torpActive = (m_abilityMode == AbilityMode::Torpedo);
+        const bool bombActive = (m_abilityMode == AbilityMode::BombingRun);
+        
+        if (abilityCard(Rectangle{startX, (float)barY, cardW, cardH}, "Sonar", "SPACE", sonarCharges,
+                        isShipAlive(CellState::Destroyer), "Destroyer",
+                        abilityAvailable(state, Protocol::AbilityType::Sonar), sonarActive, COL_WARN)) {
+            m_abilityMode = sonarActive ? AbilityMode::None : AbilityMode::Sonar;
+            AudioManager::instance().playSFX(SoundEffect::ButtonClick);
         }
-        return false;
-    };
+        if (abilityCard(Rectangle{startX + cardW + gap, (float)barY, cardW, cardH}, "Torpedo", "T", torpCharges,
+                        isShipAlive(CellState::Submarine), "Submarine",
+                        abilityAvailable(state, Protocol::AbilityType::Torpedo), torpActive, COL_BAD)) {
+            m_abilityMode = torpActive ? AbilityMode::None : AbilityMode::Torpedo;
+            AudioManager::instance().playSFX(SoundEffect::ButtonClick);
+        }
+        if (abilityCard(Rectangle{startX + (cardW + gap) * 2, (float)barY, cardW, cardH}, "Bombing", "B", bombCharges,
+                        isShipAlive(CellState::Carrier), "Carrier",
+                        abilityAvailable(state, Protocol::AbilityType::BombingRun), bombActive, ORANGE)) {
+            m_abilityMode = bombActive ? AbilityMode::None : AbilityMode::BombingRun;
+            AudioManager::instance().playSFX(SoundEffect::ButtonClick);
+        }
 
-    bool destroyerAlive = isShipAlive(CellState::Destroyer);
-    bool submarineAlive = isShipAlive(CellState::Submarine);
-    bool carrierAlive = isShipAlive(CellState::Carrier);
-    
-    // ================= SONAR =================
-    Rectangle btnSonar{startX, (float)barY, btnW, btnH};
-    bool hovSonar = !m_showSettingsModal && CheckCollisionPointRec(getVirtualMousePosition(), btnSonar);
-    
-    int sonarCharges = static_cast<int>(state.abilityCharges.size()) > 0 ? state.abilityCharges[0] : 0;
-    bool sonarAvail = abilityAvailable(state, Protocol::AbilityType::Sonar);
-    bool sonarActive = (m_abilityMode == AbilityMode::Sonar);
-    
-    // Draw Button
-    const char* sonarText = sonarActive ? "Cancel Sonar" : "[SPACE] Sonar";
-    drawButton(btnSonar, sonarText, hovSonar);
-    
-    // Draw Subtext (Sunk > Used > Remaining)
-    std::string sonarSub = "";
-    Color sonarSubColor = LIGHTGRAY;
-    if (!destroyerAlive) {
-        sonarSub = "Destroyer Sunk";
-        sonarSubColor = RED;
-        DrawRectangleLinesEx(btnSonar, 2, RED);
-    } else if (sonarCharges == 0) {
-        sonarSub = "Used";
-        sonarSubColor = DARKGRAY;
-        DrawRectangleLinesEx(btnSonar, 2, DARKGRAY);
+        // orientation indicator
+        if (torpActive || bombActive) {
+            const char* rotStr = (m_abilityOrientation == Orientation::Horizontal) ? "[R] Horizontal" : "[R] Vertical";
+            float w = textW(rotStr, 17) + 30.0f;
+            Rectangle pill{startX + totalW + 24, barY + (cardH - 34) / 2.0f, w, 34};
+            fillRounded(pill, 17, Fade(COL_ACCENT, 0.12f));
+            strokeRounded(pill, 17, 1.5f, COL_ACCENT);
+            drawTC(rotStr, pill.x + w / 2.0f, pill.y + 8, 17, COL_TEXT);
+        }
+    }
+
+    if (showAbilities) {
+        drawTC("Click enemy waters to fire   |   SPACE / T / B: abilities   |   R: rotate   |   ESC: cancel", cx, VIRTUAL_HEIGHT - 28, 15, COL_TEXT_DIM);
     } else {
-        sonarSub = "Remaining: " + std::to_string(sonarCharges);
-    }
-    DrawText(sonarSub.c_str(), (int)(btnSonar.x + (btnSonar.width - MeasureText(sonarSub.c_str(), 16)) / 2), barY + btnH + 5, 16, sonarSubColor);
-
-    if (hovSonar && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && sonarAvail && state.serverState == Protocol::UserState::YourTurn) {
-        m_abilityMode = sonarActive ? AbilityMode::None : AbilityMode::Sonar;
-        AudioManager::instance().playSFX(SoundEffect::ButtonClick);
+        drawTC("Click enemy waters to fire", cx, VIRTUAL_HEIGHT - 28, 15, COL_TEXT_DIM);
     }
 
-    // ================= TORPEDO =================
-    Rectangle btnTorpedo{startX + btnW + gap, (float)barY, btnW, btnH};
-    bool hovTorpedo = !m_showSettingsModal && CheckCollisionPointRec(getVirtualMousePosition(), btnTorpedo);
-    
-    int torpCharges = static_cast<int>(state.abilityCharges.size()) > 1 ? state.abilityCharges[1] : 0;
-    bool torpAvail = abilityAvailable(state, Protocol::AbilityType::Torpedo);
-    bool torpActive = (m_abilityMode == AbilityMode::Torpedo);
-    
-    // Draw Button
-    const char* torpText = torpActive ? "Cancel Torpedo" : "[T] Torpedo";
-    drawButton(btnTorpedo, torpText, hovTorpedo);
-    
-    // Draw Subtext (Sunk > Used > Remaining)
-    std::string torpSub = "";
-    Color torpSubColor = LIGHTGRAY;
-    if (!submarineAlive) {
-        torpSub = "Submarine Sunk";
-        torpSubColor = RED;
-        DrawRectangleLinesEx(btnTorpedo, 2, RED);
-    } else if (torpCharges == 0) {
-        torpSub = "Used";
-        torpSubColor = DARKGRAY;
-        DrawRectangleLinesEx(btnTorpedo, 2, DARKGRAY);
-    } else {
-        torpSub = "Remaining: " + std::to_string(torpCharges);
-    }
-    DrawText(torpSub.c_str(), (int)(btnTorpedo.x + (btnTorpedo.width - MeasureText(torpSub.c_str(), 16)) / 2), barY + btnH + 5, 16, torpSubColor);
-
-    if (hovTorpedo && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && torpAvail && state.serverState == Protocol::UserState::YourTurn) {
-        m_abilityMode = torpActive ? AbilityMode::None : AbilityMode::Torpedo;
-        AudioManager::instance().playSFX(SoundEffect::ButtonClick);
-    }
-
-    // ================= BOMBING RUN =================
-    Rectangle btnBomb{startX + (btnW + gap) * 2, (float)barY, btnW, btnH};
-    bool hovBomb = !m_showSettingsModal && CheckCollisionPointRec(getVirtualMousePosition(), btnBomb);
-    
-    int bombCharges = static_cast<int>(state.abilityCharges.size()) > 2 ? state.abilityCharges[2] : 0;
-    bool bombAvail = abilityAvailable(state, Protocol::AbilityType::BombingRun);
-    bool bombActive = (m_abilityMode == AbilityMode::BombingRun);
-    
-    // Draw Button
-    const char* bombText = bombActive ? "Cancel Bombing" : "[B] Bombing";
-    drawButton(btnBomb, bombText, hovBomb);
-    
-    // Draw Subtext (Sunk > Used > Remaining)
-    std::string bombSub = "";
-    Color bombSubColor = LIGHTGRAY;
-    if (!carrierAlive) {
-        bombSub = "Carrier Sunk";
-        bombSubColor = RED;
-        DrawRectangleLinesEx(btnBomb, 2, RED);
-    } else if (bombCharges == 0) {
-        bombSub = "Used";
-        bombSubColor = DARKGRAY;
-        DrawRectangleLinesEx(btnBomb, 2, DARKGRAY);
-    } else {
-        bombSub = "Remaining: " + std::to_string(bombCharges);
-    }
-    DrawText(bombSub.c_str(), (int)(btnBomb.x + (btnBomb.width - MeasureText(bombSub.c_str(), 16)) / 2), barY + btnH + 5, 16, bombSubColor);
-
-    if (hovBomb && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && bombAvail && state.serverState == Protocol::UserState::YourTurn) {
-        m_abilityMode = bombActive ? AbilityMode::None : AbilityMode::BombingRun;
-        AudioManager::instance().playSFX(SoundEffect::ButtonClick);
-    }
-
-    // Orientation Indicator
-    if (torpActive || bombActive) {
-        const char* rotStr = (m_abilityOrientation == Orientation::Horizontal) ? "[R] Horizontal" : "[R] Vertical";
-        DrawText(rotStr, startX + totalW + 20, barY + 10, 18, SKYBLUE);
-    }
-
-    // --- MENU BUTTON ---
+    // --- MENU BUTTON
     Rectangle btnLeave{20.f, 20.f, 100.f, 35.f};
-    bool hovLeave = !m_showSettingsModal && !m_showExitConfirm && CheckCollisionPointRec(getVirtualMousePosition(), btnLeave);
+    bool hovLeave = inputOK && CheckCollisionPointRec(mouse, btnLeave);
     drawButton(btnLeave, "< Menu", hovLeave);
     if (hovLeave && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         playClick();
@@ -1094,15 +1671,27 @@ void GraphicalView::renderGame(const ClientState& state) {
 void GraphicalView::renderGameOver(const ClientState& state) {
     const bool won = (state.serverState == Protocol::UserState::Victory);
     const char* headline = won ? "VICTORY!" : "DEFEAT";
-    DrawText(headline, (VIRTUAL_WIDTH - MeasureText(headline, 72)) / 2,
-             VIRTUAL_HEIGHT / 2 - 80, 72, won ? GREEN : RED);
-    DrawText(state.statusMessage.c_str(),
-             (VIRTUAL_WIDTH - MeasureText(state.statusMessage.c_str(), 22)) / 2,
-             VIRTUAL_HEIGHT / 2 + 20, 22, RAYWHITE);
+    
+    const Color tone = won ? COL_GOOD : COL_BAD;
+    const float cx = VIRTUAL_WIDTH / 2.0f;
 
-    Rectangle btnMenu{(VIRTUAL_WIDTH - 200.f) / 2.f, VIRTUAL_HEIGHT / 2.f + 80.f, 200.f, 45.f};
+    // tinted glow behind the panel
+    for (int i = 0; i < 8; ++i)
+        DrawCircleV(Vector2{cx, VIRTUAL_HEIGHT / 2.0f}, 420.0f - i * 45.0f, Fade(tone, 0.015f));
+
+    Rectangle p{cx - 280, 140, 560, 360};
+    drawPanel(p, 20, COL_PANEL, tone);
+    fillRounded(Rectangle{cx - 60, p.y + 22, 120, 5}, 2.5f, tone);
+
+    drawTitleText(headline, cx, p.y + 60, 84, 12.0f, tone);
+
+    const char* msg = state.statusMessage.c_str();
+    float fs = textW(msg, 22) > p.width - 60 ? 17.0f : 22.0f;
+    drawTC(msg, cx, p.y + 180, fs, COL_TEXT);
+
+    Rectangle btnMenu{cx - 110.f, p.y + p.height - 90.f, 220.f, 50.f};
     bool hovMenu = CheckCollisionPointRec(getVirtualMousePosition(), btnMenu);
-    drawButton(btnMenu, "Back to Menu", hovMenu);
+    drawButton(btnMenu, "Back to Menu", hovMenu, ButtonStyle::Primary);
     if (hovMenu && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         playClickMenu();
         if (m_owner) m_owner->resetToMenu();
