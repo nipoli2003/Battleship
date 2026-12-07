@@ -1,15 +1,17 @@
 #include "controller/BattleshipAI.hpp"
+#include "model/Board.hpp"
 #include <chrono>
 
-BattleshipAI::BattleshipAI()
+BattleshipAI::BattleshipAI(int boardSize)
     : m_rng(static_cast<unsigned>(std::chrono::steady_clock::now().time_since_epoch().count())),
+      m_size(boardSize),
       m_threshold(1.0) {
     reset();
 }
 
 FleetPlacement BattleshipAI::generateLegalPlacement() {
     // TODO: for now, uses a random placement
-    Board scratch;
+    Board scratch(m_size);
     return scratch.generateRandomFleet(m_rng);
 }
 
@@ -37,8 +39,8 @@ void BattleshipAI::recordShotResult(Coordinate coord, AttackResult result, std::
 
 void BattleshipAI::reset() {
     m_remainingShips = standardFleet;
-    m_knowledge = {};
-    m_score = {};
+    m_knowledge.assign(m_size, std::vector<CellKnowledge>(m_size, CellKnowledge::Unknown));
+    m_score.assign(m_size, std::vector<int>(m_size, 0));
     m_maxScore = 0;
 }
 
@@ -100,7 +102,7 @@ std::vector<Coordinate> BattleshipAI::pickLineShots(const std::vector<Coordinate
 }
 
 void BattleshipAI::evaluateScores(bool includeHits) {
-    m_score = {};
+    m_score.assign(m_size, std::vector<int>(m_size, 0));
     m_maxScore = 0;
     for (const auto &e : m_remainingShips) {
         int shipLength = Ship(e).length();
@@ -112,8 +114,8 @@ void BattleshipAI::scoreShipPlacements(int shipLength, bool includeHits) {
     for (int orient = 0; orient < 2; ++orient) {
         const int dx = (orient == 0) ? 1 : 0;
         const int dy = (orient == 0) ? 0 : 1;
-        const int maxX = Board::SIZE - (dx ? shipLength : 1);
-        const int maxY = Board::SIZE - (dy ? shipLength : 1);
+        const int maxX = m_size - (dx ? shipLength : 1);
+        const int maxY = m_size - (dy ? shipLength : 1);
 
         for (int y = 0; y <= maxY; ++y) {
             for (int x = 0; x <= maxX; ++x) {
@@ -148,8 +150,8 @@ void BattleshipAI::scoreShipPlacements(int shipLength, bool includeHits) {
 std::vector<Coordinate> BattleshipAI::getBestCells() const {
     std::vector<Coordinate> bests;
     const double minScore = m_threshold * m_maxScore;
-    for (int y = 0; y < Board::SIZE; ++y) {
-        for (int x = 0; x < Board::SIZE; ++x) {
+    for (int y = 0; y < m_size; ++y) {
+        for (int x = 0; x < m_size; ++x) {
             if (m_knowledge[y][x] != CellKnowledge::Unknown)
                 continue;
             const int score = m_score[y][x];
@@ -207,8 +209,8 @@ void BattleshipAI::updateSunkCells(Coordinate coord, std::optional<ShipType> sun
 
 std::vector<Coordinate> BattleshipAI::findCellsByKnowledge(CellKnowledge value) const {
     std::vector<Coordinate> result;
-    for (int y = 0; y < Board::SIZE; ++y) {
-        for (int x = 0; x < Board::SIZE; ++x) {
+    for (int y = 0; y < m_size; ++y) {
+        for (int x = 0; x < m_size; ++x) {
             if (m_knowledge[y][x] == value)
                 result.push_back({x, y});
         }
@@ -224,7 +226,7 @@ void BattleshipAI::clearStaleHits() {
         m_knowledge[h.y][h.x] = CellKnowledge::Sunk;
 }
 
-std::vector<Coordinate> BattleshipAI::getNeighbors(Coordinate center) {
+std::vector<Coordinate> BattleshipAI::getNeighbors(Coordinate center) const {
     const Coordinate candidates[4] = {
         {center.x + 1, center.y},
         {center.x - 1, center.y},
@@ -251,10 +253,10 @@ std::vector<Coordinate> BattleshipAI::getUnknownNeighborsOfHits(const std::vecto
     return candidates;
 }
 
-bool BattleshipAI::inBounds(int x, int y) noexcept {
-    return x >= 0 && x < Board::SIZE && y >= 0 && y < Board::SIZE;
+bool BattleshipAI::inBounds(int x, int y) const noexcept {
+    return x >= 0 && x < m_size && y >= 0 && y < m_size;
 }
 
-bool BattleshipAI::inBounds(Coordinate c) noexcept {
+bool BattleshipAI::inBounds(Coordinate c) const noexcept {
     return inBounds(c.x, c.y);
 }

@@ -4,7 +4,8 @@
 #include <random>
 #include <string>
 
-BattleshipEngine::BattleshipEngine() {
+BattleshipEngine::BattleshipEngine(int boardSize) 
+            :m_boards{Board(boardSize), Board(boardSize)} {
     startNewGame();
 }
 
@@ -183,10 +184,13 @@ Protocol::StateUpdate BattleshipEngine::buildPlayerSnapshot(int playerIdx) const
     case MatchState::Defeat:         out.state = (playerIdx == 0) ? Protocol::UserState::Defeat : Protocol::UserState::Victory; break;
     }
 
-    out.yourBoard.reserve(Board::SIZE * Board::SIZE);
-    out.enemyBoard.reserve(Board::SIZE * Board::SIZE);
-    for (int y = 0; y < Board::SIZE; ++y) {
-        for (int x = 0; x < Board::SIZE; ++x) {
+    const int n = boardSize();
+    out.boardSize = n;
+
+    out.yourBoard.reserve(n * n);
+    out.enemyBoard.reserve(n * n);
+    for (int y = 0; y < n; ++y) {
+        for (int x = 0; x < n; ++x) {
             out.yourBoard.push_back(static_cast<int>(myBoard.getCell(x, y)));
             CellState ec = foeBoard.getCell(x, y);
             if (ec != CellState::Empty && ec != CellState::Hit && ec != CellState::Miss)
@@ -198,9 +202,10 @@ Protocol::StateUpdate BattleshipEngine::buildPlayerSnapshot(int playerIdx) const
 }
 
 bool BattleshipEngine::hasActiveShip(int playerIdx, ShipType type) const {
+    const int n = boardSize();
     const Board &myBoard = m_boards[playerIdx];
-    for (int y = 0; y < Board::SIZE; ++y) {
-        for (int x = 0; x < Board::SIZE; ++x) {
+    for (int y = 0; y < n; ++y) {
+        for (int x = 0; x < n; ++x) {
             auto shipOpt = myBoard.getShipAt(x, y);
             if (shipOpt && *shipOpt) {
                 const Ship &ship = **shipOpt;
@@ -226,8 +231,10 @@ int BattleshipEngine::useAbility(int playerIdx, Protocol::AbilityType ability, C
     if (playerIdx == 1 && isPlayerTurn)
         return -1;
 
+    const int n = boardSize();
+
     // 3. Target must be in bounds (needed for Sonar and Torpedo/Bombing)
-    if (target.x < 0 || target.x >= Board::SIZE || target.y < 0 || target.y >= Board::SIZE)
+    if (target.x < 0 || target.x >= n || target.y < 0 || target.y >= n)
         return -1;
 
     // 4. Check ship status and execute ability
@@ -235,7 +242,7 @@ int BattleshipEngine::useAbility(int playerIdx, Protocol::AbilityType ability, C
         // Requires active destroyer
         if (!hasActiveShip(playerIdx, ShipType::Destroyer))
             return -1;
-        if (target.x < 1 || target.x > Board::SIZE - 2 || target.y < 1 || target.y > Board::SIZE - 2) {
+        if (target.x < 1 || target.x > n - 2 || target.y < 1 || target.y > n - 2) {
             return -1;
         }
         return useSonar(playerIdx, target);
@@ -262,11 +269,12 @@ int BattleshipEngine::useSonar(int playerIdx, Coordinate target) {
     const Board &enemy = m_boards[1 - playerIdx];
     std::vector<const Ship *> found;
     found.reserve(3);
+    const int n = boardSize();
     for (int dy = -1; dy <= 1; ++dy) {
         for (int dx = -1; dx <= 1; ++dx) {
             int cx = target.x + dx;
             int cy = target.y + dy;
-            if (cx < 0 || cx >= Board::SIZE || cy < 0 || cy >= Board::SIZE)
+            if (cx < 0 || cx >= n || cy < 0 || cy >= n)
                 continue;
             auto shipOpt = enemy.getShipAt(cx, cy);
             if (shipOpt && *shipOpt) {
@@ -305,10 +313,12 @@ int BattleshipEngine::fireTorpedo(int playerIdx, Coordinate target, Orientation 
     Coordinate impact;            /// the coordinate of the impact
     AttackResult result = AttackResult::Miss;
 
-    for (int i = 0; i < Board::SIZE; ++i) {
+    const int n = boardSize();
+
+    for (int i = 0; i < n; ++i) {
         Coordinate c{startX + i * dx, startY + i * dy};
 
-        if (c.x < 0 || c.x >= Board::SIZE || c.y < 0 || c.y >= Board::SIZE)
+        if (c.x < 0 || c.x >= n || c.y < 0 || c.y >= n)
             break;
 
         CellState enemy_cell = enemy.getCell(c.x, c.y);
@@ -364,11 +374,13 @@ int BattleshipEngine::fireBombingRun(int playerIdx, Coordinate target, Orientati
     AttackResult result = AttackResult::Miss;
     int hits = 0; // <-- Track hits
 
+    const int n = boardSize();
+
     for (int i = 0; i < 3; ++i) {
         int cx = startX + (i * dx);
         int cy = startY + (i * dy);
 
-        if (cx >= 0 && cx < Board::SIZE && cy >= 0 && cy < Board::SIZE) {
+        if (cx >= 0 && cx < n && cy >= 0 && cy < n) {
             AttackResult res = enemy.receiveAttack({cx, cy});
             if (res == AttackResult::Sunk) {
                 result = AttackResult::Sunk;

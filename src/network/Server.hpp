@@ -80,6 +80,7 @@ class GameServer {
         State state = State::AwaitingRequest; ///< Current client state.
 
         std::string lobby_code;                          ///< Active lobby code if in a lobby.
+        int boardSize = Board::DEFAULT_SIZE;             ///< Board size requested when creating a lobby.
         int player_idx = -1;                             ///< Player index (0 or 1) in a match.
         std::unique_ptr<asio::steady_timer> lobby_timer; ///< Expiration timer for a created lobby.
     };
@@ -91,8 +92,9 @@ class GameServer {
     struct Session {
         /**
          * @brief Constructs a session associated with an I/O context.
+         * @param boardSize Board size which is passed to the game.
          */
-        explicit Session(asio::io_context &) {}
+        Session(asio::io_context &, int boardSize) : game(boardSize) {}
         int id = 0;           ///< Unique session identifier.
         GameSession game;     ///< Underlying Battleship game state.
         ClientPtr clients[2]; ///< Connected players for index 0 and 1.
@@ -174,8 +176,9 @@ class GameServer {
     /**
      * @brief Creates a new lobby and starts its expiration timer.
      * @param c Client creating the lobby.
+     * @param boardSize size of the boards of the lobby
      */
-    void handle_create(ClientPtr c);
+    void handle_create(ClientPtr c, int boardSize);
 
     /**
      * @brief Joins an existing lobby and starts a match if valid.

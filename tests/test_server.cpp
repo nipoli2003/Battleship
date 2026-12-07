@@ -22,7 +22,7 @@ TEST(ServerTest, CreateMultipleLobbies) {
     for (size_t i = 0; i < 10; ++i) {
         auto c = std::make_unique<NetworkClient>();
         c->connect("127.0.0.1", PORT);
-        c->createLobby();
+        c->createLobby(10);
         auto event = waitForEvent(*c);
         ASSERT_TRUE(event.has_value());
         EXPECT_TRUE(std::holds_alternative<Protocol::LobbyCode>(*event));
@@ -38,12 +38,12 @@ TEST(ServerTest, SecondCreateLobbyOnSameConnectionRejected) {
     NetworkClient alice;
     alice.connect("127.0.0.1", PORT);
 
-    alice.createLobby();
+    alice.createLobby(10);
     auto ev = waitForEvent(alice);
     ASSERT_TRUE(ev.has_value());
     ASSERT_TRUE(std::holds_alternative<Protocol::LobbyCode>(*ev));
 
-    alice.createLobby();
+    alice.createLobby(10);
     ev = waitForEvent(alice);
     ASSERT_TRUE(ev.has_value()); // not silence/timeout
     EXPECT_TRUE(std::holds_alternative<Protocol::ServerError>(*ev));
@@ -74,7 +74,7 @@ TEST(ServerTest, TestJoinEmptyLobby) {
     bob.connect("127.0.0.1", PORT);
 
     // create lobby, disconnect
-    alice.createLobby();
+    alice.createLobby(10);
     auto event = waitForEvent(alice);
 
     ASSERT_TRUE(event.has_value());
@@ -98,7 +98,7 @@ TEST(ServerTest, JoinOwnLobbyRejected) {
     NetworkClient alice;
     alice.connect("127.0.0.1", PORT);
 
-    alice.createLobby();
+    alice.createLobby(10);
     auto ev = waitForEvent(alice);
     ASSERT_TRUE(ev.has_value());
     ASSERT_TRUE(std::holds_alternative<Protocol::LobbyCode>(*ev));
@@ -130,7 +130,7 @@ TEST(ServerTest, TestCreateAndJoinLobby) {
     bob.connect("127.0.0.1", PORT);
 
     // create lobby, disconnect
-    alice.createLobby();
+    alice.createLobby(10);
     auto event = waitForEvent(alice);
 
     ASSERT_TRUE(event.has_value());
@@ -156,7 +156,7 @@ TEST(ServerTest, CreatorDisconnectSendsGameOverToSurvivor) {
     alice.connect("127.0.0.1", PORT);
     bob.connect("127.0.0.1", PORT);
 
-    alice.createLobby();
+    alice.createLobby(10);
     auto ev = waitForEvent(alice);
     ASSERT_TRUE(ev.has_value());
     ASSERT_TRUE(std::holds_alternative<Protocol::LobbyCode>(*ev));
@@ -186,7 +186,7 @@ TEST(ServerTest, TwoJoinersRaceOnlyOneWins) {
     bob.connect("127.0.0.1", PORT);
     charlie.connect("127.0.0.1", PORT);
 
-    alice.createLobby();
+    alice.createLobby(10);
     auto ev = waitForEvent(alice);
     ASSERT_TRUE(ev.has_value());
     ASSERT_TRUE(std::holds_alternative<Protocol::LobbyCode>(*ev));
@@ -215,8 +215,8 @@ TEST(ServerTest, TwoConcurrentSessionsIsolated) {
     a2.connect("127.0.0.1", PORT);
     b2.connect("127.0.0.1", PORT);
 
-    a1.createLobby();
-    a2.createLobby();
+    a1.createLobby(10);
+    a2.createLobby(10);
     auto c1 = waitForEvent(a1);
     auto c2 = waitForEvent(a2);
     ASSERT_TRUE(c1.has_value() && std::holds_alternative<Protocol::LobbyCode>(*c1));
@@ -242,7 +242,7 @@ TEST(ServerTest, LobbyExpiresAfterTtl) {
 
     NetworkClient alice;
     alice.connect("127.0.0.1", PORT);
-    alice.createLobby();
+    alice.createLobby(10);
     auto ev = waitForEvent(alice);
     ASSERT_TRUE(ev.has_value());
     ASSERT_TRUE(std::holds_alternative<Protocol::LobbyCode>(*ev));

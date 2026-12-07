@@ -24,8 +24,9 @@ class LocalMatch {
      * @param humanPlayerIdx Index of the human-controlled player.
      * @param difficulty difficulty of bot player
      * @param botDelay delay in milliseconds before bot attacks. set to `0` for no delay
+     * @param boardSize width/height of the board.
      */
-    explicit LocalMatch(int humanPlayerIdx = 0, BotDifficulty difficulty = BotDifficulty::Hard, Ms botDelay = Ms{1000});
+    explicit LocalMatch(int humanPlayerIdx = 0, BotDifficulty difficulty = BotDifficulty::Hard, Ms botDelay = Ms{1000}, int boardSize = Board::DEFAULT_SIZE);
 
     /**
      * @brief Starts the match and lets the bot place its fleet.

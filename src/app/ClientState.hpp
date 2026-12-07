@@ -34,13 +34,16 @@ struct ClientState {
     // yourBoard / enemyBoard are raw CellState values from StateUpdate.
     Protocol::UserState serverState = Protocol::UserState::None; ///< Current match phase.
     std::string statusMessage; ///< Human-readable status text displayed to the user.
+    int boardSize = Board::DEFAULT_SIZE; ///< Width/height of both boards in the current match.
     std::vector<int> yourBoard; ///< Board state visible to the local player.
     std::vector<int> enemyBoard; ///< Opponent board state visible to the local player.
     std::optional<Protocol::GameOver> gameOver; ///< Final match result, if the game is over.
 
+    bool isBotMatch{false}; ///< true during a local match against the bot (abilities disabled)
+
     // --- Settings ---
-    int musicVolume = 70; ///< Music volume on a 0-100 scale.
-    int sfxVolume = 80; ///< Sound effect volume on a 0-100 scale.
+    int musicVolume = 50; ///< Music volume on a 0-100 scale.
+    int sfxVolume = 50; ///< Sound effect volume on a 0-100 scale.
 
     std::vector<int> abilityCharges;
     int localPlayerIdx{-1};   // set when LobbyJoined arrives

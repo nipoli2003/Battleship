@@ -72,13 +72,17 @@ class GraphicalView : public IView {
      */
     [[nodiscard]] Vector2 getVirtualMousePosition() const;
 
+    /// Visual style of a button.
+    enum class ButtonStyle { Primary, Secondary, Danger };
+
     /**
      * @brief Draws a button with hover styling.
      * @param bounds Button bounds in screen coordinates.
      * @param text Button label.
      * @param hovered Whether the mouse is currently over the button.
+     * @param style Color scheme of the buttons
      */
-    void drawButton(Rectangle bounds, const char* text, bool hovered);
+    void drawButton(Rectangle bounds, const char* text, bool hovered, ButtonStyle style = ButtonStyle::Secondary);
 
     /**
      * @brief Handles text input for a UI field.
@@ -154,6 +158,14 @@ class GraphicalView : public IView {
     void renderDifficultyModal();
 
     /**
+     * @brief Draws the board size selector and updates the selected board size.
+     * @param centerX  Horizontal center of the selector.
+     * @param y Top edge of the selector.
+     * @param acceptInput Whether a click is accepted.
+     */
+    void drawBoardSizeSelector(float centerX, float y, bool acceptInput);
+
+    /**
      * @brief Draws the settings trigger button.
      * @param x X position.
      * @param y Y position.
@@ -175,10 +187,11 @@ class GraphicalView : public IView {
      * @param startX Left edge of the grid.
      * @param startY Top edge of the grid.
      * @param cells Board values to visualize.
+     * @param n Width/height of the board.
      * @param hideShips Whether enemy ship positions should remain hidden.
      * @param isEnemy Whether this board belongs to the opponent.
      */
-    void drawGrid(int startX, int startY, const std::vector<int>& cells, bool hideShips, bool isEnemy);
+    void drawGrid(int startX, int startY, const std::vector<int>& cells, int n, bool hideShips, bool isEnemy);
 
     /**
      * @brief Draws a board instance using the model representation.
@@ -192,13 +205,15 @@ class GraphicalView : public IView {
      * @brief Handles click interactions on the enemy board.
      * @param enemyStartX Left edge of the enemy board.
      * @param enemyStartY Top edge of the enemy board.
+     * @param n Width/height of the board.
      */
-    void handleBoardClicks(int enemyStartX, int enemyStartY);
+    void handleBoardClicks(int enemyStartX, int enemyStartY, int n, const std::vector<int>& enemyBoard);
 
     /**
      * @brief Resets the state used for placing ships.
+     * @param boardSize width/height of the board.
      */
-    void resetPlacementState();
+    void resetPlacementState(int boardSize);
 
     /**
      * @brief Randomizes the local player's fleet for placement.
@@ -226,7 +241,14 @@ class GraphicalView : public IView {
 
     // --- Bot difficulty selection (main thread only) ---
     bool m_showDifficultyModal{false};
+    int m_selectedBoardSize{Board::DEFAULT_SIZE}; ///<Board size chosen in the bot match
     bool m_difficultyModalJustOpened{false}; // ignore the click that opened the modal
+
+    // --- Rules modal (main thread only) ---
+    bool m_showRulesModal{false};
+    // Renders the rules modal dialog.
+    void renderRulesModal();
+  
 
     // --- Lobby input (main thread only) ---
     bool m_isCreating{true}; ///< Whether the user is creating a lobby.
@@ -245,7 +267,9 @@ class GraphicalView : public IView {
 
     static constexpr int VIRTUAL_WIDTH = 1200; ///< Base virtual width for UI scaling.
     static constexpr int VIRTUAL_HEIGHT = 700; ///< Base virtual height for UI scaling.
-    static constexpr int CELL_SIZE = 35; ///< Cell size used in board rendering.
+    static constexpr int BOARD_PIXELS = 350; ///< Grid width/height in pixels
+    static constexpr int SUPERSAMPLE = 2; ///< Render-target oversampling factor (anti-aliasing).
+    [[nodiscard]] static int cellSize(int n) { return BOARD_PIXELS / n; }
     RenderTexture2D m_target{}; ///< Render target used for resolution scaling.
 
     int m_windowedWidth{VIRTUAL_WIDTH}; ///< Current window width in windowed mode.

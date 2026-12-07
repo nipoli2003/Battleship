@@ -24,6 +24,16 @@ void AppController::run() {
         } else {
             drainNetEvents();
         }
+        if (m_state.scene == AppScene::InGame) {
+            // Play Victory/Defeat themes if game is over, BG if positioning the fleet else play battle theme
+            if (m_state.serverState == Protocol::UserState::Victory) AudioManager::instance().playMusic(MusicTrack::Victory);
+            else if (m_state.serverState == Protocol::UserState::Defeat) AudioManager::instance().playMusic(MusicTrack::Defeat);
+            else if (m_state.serverState == Protocol::UserState::PlacementPhase) AudioManager::instance().playMusic(MusicTrack::BG);
+            else AudioManager::instance().playMusic(MusicTrack::BattleTheme);
+        }
+        else {
+            AudioManager::instance().playMusic(MusicTrack::MainTheme);
+        }
         m_view.render(m_state);
         AudioManager::instance().update();
     }
@@ -33,10 +43,40 @@ void AppController::run() {
 }
 
 void AppController::applyLocalSnapshot(const Protocol::StateUpdate &snap) {
+    const bool hadPriorState = (m_state.scene == AppScene::InGame);
+
+    bool boardChanged = false;
+    if (hadPriorState &&
+        snap.yourBoard.size()  == m_state.yourBoard.size() &&
+        snap.enemyBoard.size() == m_state.enemyBoard.size()) {
+        if (snap.yourBoard  != m_state.yourBoard)  boardChanged = true;
+        if (snap.enemyBoard != m_state.enemyBoard) boardChanged = true;
+    }
+
+    if (hadPriorState && boardChanged && snap.lastShooter != -1) {
+        const bool iShot = (snap.lastShooter == m_state.localPlayerIdx);
+        
+        // Play FireSalvo only if the BOT fired (you already play it on click)
+        if (!iShot) AudioManager::instance().playSFX(SoundEffect::FireSalvo);
+
+        switch (static_cast<AttackResult>(snap.lastResult)) {
+            case AttackResult::Miss: AudioManager::instance().playSFX(SoundEffect::Miss);     break;
+            case AttackResult::Hit:  AudioManager::instance().playSFX(SoundEffect::Hit);      break;
+            case AttackResult::Sunk: AudioManager::instance().playSFX(SoundEffect::ShipSunk); break;
+            default: break;
+        }
+    }
+
+    // Update the state properly
     m_state.serverState = snap.state;
     m_state.statusMessage = snap.statusMessage;
     m_state.yourBoard = snap.yourBoard;
     m_state.enemyBoard = snap.enemyBoard;
+    
+    m_state.lastShooter = snap.lastShooter;
+    m_state.lastAbilityType = snap.lastAbilityType;
+    m_state.lastAbilityX = snap.lastAbilityX;
+    m_state.lastAbilityY = snap.lastAbilityY;
 
     if ((snap.state == Protocol::UserState::Victory || snap.state == Protocol::UserState::Defeat) && !m_state.gameOver) {
         m_state.gameOver = Protocol::GameOver{.result = snap.state, .message = snap.statusMessage};
@@ -108,6 +148,7 @@ void AppController::handleNetEvent(const Network::NetEvent& ev) {
             const bool firstUpdate = !hadPriorState;
             m_state.serverState    = msg.state;
             m_state.statusMessage  = msg.statusMessage;
+            m_state.boardSize      = msg.boardSize;
             m_state.yourBoard      = msg.yourBoard;
             m_state.enemyBoard     = msg.enemyBoard;
             m_state.abilityCharges = msg.ability_charges;
@@ -142,7 +183,7 @@ void AppController::handleNetEvent(const Network::NetEvent& ev) {
             if (msg.success) {
                 switch (m_pendingAction) {
                 case PendingAction::CreateLobby:
-                    m_net->createLobby();
+                    m_net->createLobby(m_pendingBoardSize);
                     break;
                 case PendingAction::JoinLobby:
                     m_net->joinLobby(m_pendingCode);
@@ -160,18 +201,21 @@ void AppController::handleNetEvent(const Network::NetEvent& ev) {
     }, ev);
 }
 
-void AppController::connectAndCreate(const std::string& ip, int port) {
+void AppController::connectAndCreate(const std::string& ip, int port, int boardSize) {
+    m_state.isBotMatch = false;
     if (!m_net) m_net = std::make_unique<NetworkClient>();
 
     m_state.lobbySubState = LobbySubState::Connecting;
     m_state.lobbyError.clear();
     m_pendingAction = PendingAction::CreateLobby;
+    m_pendingBoardSize = boardSize;
     m_pendingCode.clear();
 
     m_net->connectAsync(ip, port);
 }
 
 void AppController::connectAndJoin(const std::string& ip, int port, const std::string& code) {
+    m_state.isBotMatch = false;
     if (!m_net) m_net = std::make_unique<NetworkClient>();
 
     m_state.lobbySubState = LobbySubState::Connecting;
@@ -256,13 +300,13 @@ void AppController::setSFXVolume(int volume) {
     AudioManager::instance().setSFXVolume(volume / 100.0f);
 }
 
-void AppController::startLocalBotMatch(BotDifficulty difficulty) {
+void AppController::startLocalBotMatch(BotDifficulty difficulty, int boardSize) {
     if (m_net) {
         m_net->disconnect();
         m_net.reset();
     }
     m_mode = Mode::Local;
-    m_localMatch = std::make_unique<LocalMatch>(0, difficulty);
+    m_localMatch = std::make_unique<LocalMatch>(0, difficulty, boardSize);
     m_localMatch->start();
 
     const int music = m_state.musicVolume;
@@ -270,8 +314,12 @@ void AppController::startLocalBotMatch(BotDifficulty difficulty) {
     m_state = ClientState{};
     m_state.musicVolume = music;
     m_state.sfxVolume = sfx;
+    m_state.boardSize = boardSize;
     m_state.scene = AppScene::InGame;
     m_state.serverState = Protocol::UserState::PlacementPhase;
+
+    m_state.isBotMatch = true;
+    m_state.localPlayerIdx = 0;
 
     // NOTE: first snapshot is handled by run()'s consumeUpdate() on the next frame
     // if (auto snap = m_localMatch->consumeUpdate())

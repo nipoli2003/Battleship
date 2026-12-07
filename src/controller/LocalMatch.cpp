@@ -1,8 +1,8 @@
 #include "controller/LocalMatch.hpp"
 #include "helpers/Log.hpp"
 
-LocalMatch::LocalMatch(int humanPlayerIdx, BotDifficulty difficulty, Ms botDelay)
-    : m_humanIdx(humanPlayerIdx), m_botIdx(1 - humanPlayerIdx), m_botDelay(botDelay) {
+LocalMatch::LocalMatch(int humanPlayerIdx, BotDifficulty difficulty, Ms botDelay, int boardSize)
+    : m_engine(boardSize), m_bot(boardSize), m_humanIdx(humanPlayerIdx), m_botIdx(1 - humanPlayerIdx), m_botDelay(botDelay) {
     m_bot.setDifficulty(difficulty);
     m_engine.startNewGame();
 }
@@ -68,6 +68,7 @@ void LocalMatch::tick() {
 
 bool LocalMatch::botFireOnce() {
     Coordinate target = m_bot.getNextShot();
+    // LOG_SRV_INFO("bot shoots at ", target.x, ",", target.y);
     if (!m_engine.fire(m_botIdx, target)) {
         LOG_SRV_WARN("bot tried to place illegal shot");
         return false; // target already tried; AI shouldn't do this
