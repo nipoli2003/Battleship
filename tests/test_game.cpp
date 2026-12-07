@@ -21,7 +21,7 @@ TEST(GameTest, TestGameStart) {
     bob.connect("127.0.0.1", PORT);
 
     // create lobby
-    alice.createLobby();
+    alice.createLobby(10);
     auto event = waitForEvent(alice);
 
     ASSERT_TRUE(event.has_value());

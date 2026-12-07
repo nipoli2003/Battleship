@@ -148,6 +148,7 @@ void AppController::handleNetEvent(const Network::NetEvent& ev) {
             const bool firstUpdate = !hadPriorState;
             m_state.serverState    = msg.state;
             m_state.statusMessage  = msg.statusMessage;
+            m_state.boardSize      = msg.boardSize;
             m_state.yourBoard      = msg.yourBoard;
             m_state.enemyBoard     = msg.enemyBoard;
             m_state.abilityCharges = msg.ability_charges;
@@ -182,7 +183,7 @@ void AppController::handleNetEvent(const Network::NetEvent& ev) {
             if (msg.success) {
                 switch (m_pendingAction) {
                 case PendingAction::CreateLobby:
-                    m_net->createLobby();
+                    m_net->createLobby(m_pendingBoardSize);
                     break;
                 case PendingAction::JoinLobby:
                     m_net->joinLobby(m_pendingCode);
@@ -200,20 +201,21 @@ void AppController::handleNetEvent(const Network::NetEvent& ev) {
     }, ev);
 }
 
-void AppController::connectAndCreate(const std::string& ip, int port) {
-    m_state.isBotMatch = false; 
+void AppController::connectAndCreate(const std::string& ip, int port, int boardSize) {
+    m_state.isBotMatch = false;
     if (!m_net) m_net = std::make_unique<NetworkClient>();
 
     m_state.lobbySubState = LobbySubState::Connecting;
     m_state.lobbyError.clear();
     m_pendingAction = PendingAction::CreateLobby;
+    m_pendingBoardSize = boardSize;
     m_pendingCode.clear();
 
     m_net->connectAsync(ip, port);
 }
 
 void AppController::connectAndJoin(const std::string& ip, int port, const std::string& code) {
-    m_state.isBotMatch = false; 
+    m_state.isBotMatch = false;
     if (!m_net) m_net = std::make_unique<NetworkClient>();
 
     m_state.lobbySubState = LobbySubState::Connecting;
@@ -298,13 +300,13 @@ void AppController::setSFXVolume(int volume) {
     AudioManager::instance().setSFXVolume(volume / 100.0f);
 }
 
-void AppController::startLocalBotMatch(BotDifficulty difficulty) {
+void AppController::startLocalBotMatch(BotDifficulty difficulty, int boardSize) {
     if (m_net) {
         m_net->disconnect();
         m_net.reset();
     }
     m_mode = Mode::Local;
-    m_localMatch = std::make_unique<LocalMatch>(0, difficulty);
+    m_localMatch = std::make_unique<LocalMatch>(0, difficulty, boardSize);
     m_localMatch->start();
 
     const int music = m_state.musicVolume;
@@ -312,6 +314,7 @@ void AppController::startLocalBotMatch(BotDifficulty difficulty) {
     m_state = ClientState{};
     m_state.musicVolume = music;
     m_state.sfxVolume = sfx;
+    m_state.boardSize = boardSize;
     m_state.scene = AppScene::InGame;
     m_state.serverState = Protocol::UserState::PlacementPhase;
 

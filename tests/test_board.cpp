@@ -1,6 +1,9 @@
 #include <gtest/gtest.h>
+#include <random>
+#include <stdexcept>
 #include "model/Board.hpp"
 #include "model/Ship.hpp"
+#include "controller/BattleshipEngine.hpp"
 
 TEST(BoardTest, PlaceShipWithinBounds) {
     Board board;
@@ -48,8 +51,8 @@ TEST(BoardTest, RandomShipPlacementValid) {
     board.generateRandomFleet();
 
     int occupiedCount = 0;
-    for (int y = 0; y < Board::SIZE; ++y) {
-        for (int x = 0; x < Board::SIZE; ++x) {
+    for (int y = 0; y < board.size(); ++y) {
+        for (int x = 0; x < board.size(); ++x) {
             if (board.getCell(x, y) != CellState::Empty) {
                 occupiedCount++;
             }
@@ -71,6 +74,64 @@ TEST(BoardTest, VerticalShipCannotOverflowBottom) {
     auto carrier = std::make_shared<Ship>(ShipType::Carrier, Orientation::Vertical);
     // Carrier length 5, board is 10 tall -> y = 5 is the last valid start
     EXPECT_FALSE(board.placeShip(carrier, {0, 6}));
+}
+
+TEST(BoardTest, DefaultSizeIsTen) {
+    Board board;
+    EXPECT_EQ(board.size(), Board::DEFAULT_SIZE);
+}
+
+TEST(BoardTest, CustomSizeAllowsCellsBeyondTen) {
+    Board board(12);
+    EXPECT_EQ(board.size(), 12);
+
+    // (11, 11) only exists on a 12x12 board
+    EXPECT_EQ(board.receiveAttack({11, 11}), AttackResult::Miss);
+    // (12, 12) is outside
+    EXPECT_EQ(board.receiveAttack({12, 12}), AttackResult::Invalid);
+}
+
+TEST(BoardTest, InvalidSizeThrows) {
+    EXPECT_THROW(Board(Board::MIN_SIZE - 1), std::invalid_argument);
+    EXPECT_THROW(Board(Board::MAX_SIZE + 1), std::invalid_argument);
+    EXPECT_NO_THROW(Board{Board::MIN_SIZE});
+    EXPECT_NO_THROW(Board{Board::MAX_SIZE});
+}
+
+TEST(BoardTest, RandomFleetUsesWholeLargeBoard) {
+    std::mt19937 rng(42); // fixed seed -> same result every run
+    bool usedOuterArea = false;
+
+    for (int run = 0; run < 50 && !usedOuterArea; ++run) {
+        Board board(12);
+        board.generateRandomFleet(rng);
+
+        int occupied = 0;
+        for (int y = 0; y < board.size(); ++y) {
+            for (int x = 0; x < board.size(); ++x) {
+                if (board.getCell(x, y) != CellState::Empty) {
+                    occupied++;
+                    if (x >= 10 || y >= 10) usedOuterArea = true;
+                }
+            }
+        }
+        EXPECT_EQ(occupied, 17); // 5+4+3+3+2, all ships placed
+    }
+    EXPECT_TRUE(usedOuterArea);
+}
+
+TEST(EngineTest, SnapshotMatchesBoardSize) {
+    BattleshipEngine engine(12);
+    EXPECT_EQ(engine.boardSize(), 12);
+
+    auto snap = engine.buildPlayerSnapshot(0);
+    EXPECT_EQ(snap.yourBoard.size(), 12u * 12u);
+    EXPECT_EQ(snap.enemyBoard.size(), 12u * 12u);
+}
+
+TEST(EngineTest, DefaultEngineUsesDefaultSize) {
+    BattleshipEngine engine;
+    EXPECT_EQ(engine.boardSize(), Board::DEFAULT_SIZE);
 }
 
 // TEST(EngineTest, PlacementPhaseAndTurnProgression) {
