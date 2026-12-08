@@ -306,7 +306,7 @@ void AppController::startLocalBotMatch(BotDifficulty difficulty, int boardSize) 
         m_net.reset();
     }
     m_mode = Mode::Local;
-    m_localMatch = std::make_unique<LocalMatch>(0, difficulty, boardSize);
+    m_localMatch = std::make_unique<LocalMatch>(0, difficulty, Ms{1000}, boardSize);
     m_localMatch->start();
 
     const int music = m_state.musicVolume;

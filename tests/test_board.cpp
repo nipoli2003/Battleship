@@ -5,6 +5,108 @@
 #include "model/Ship.hpp"
 #include "controller/BattleshipEngine.hpp"
 
+// ===========================================================================
+// Ship
+// ===========================================================================
+
+TEST(ShipTest, LengthCarrierIsFive) {
+    Ship s(ShipType::Carrier);
+    EXPECT_EQ(s.length(), 5);
+}
+
+TEST(ShipTest, LengthBattleshipIsFour) {
+    Ship s(ShipType::Battleship);
+    EXPECT_EQ(s.length(), 4);
+}
+
+TEST(ShipTest, LengthCruiserIsThree) {
+    Ship s(ShipType::Cruiser);
+    EXPECT_EQ(s.length(), 3);
+}
+
+TEST(ShipTest, LengthSubmarineIsThree) {
+    Ship s(ShipType::Submarine);
+    EXPECT_EQ(s.length(), 3);
+}
+
+TEST(ShipTest, LengthDestroyerIsTwo) {
+    Ship s(ShipType::Destroyer);
+    EXPECT_EQ(s.length(), 2);
+}
+
+TEST(ShipTest, NamesMatchTypes) {
+    EXPECT_EQ(Ship(ShipType::Carrier).name(), "Carrier");
+    EXPECT_EQ(Ship(ShipType::Battleship).name(), "Battleship");
+    EXPECT_EQ(Ship(ShipType::Cruiser).name(), "Cruiser");
+    EXPECT_EQ(Ship(ShipType::Submarine).name(), "Submarine");
+    EXPECT_EQ(Ship(ShipType::Destroyer).name(), "Destroyer");
+}
+
+TEST(ShipTest, InitialHitsZero) {
+    Ship s(ShipType::Cruiser);
+    EXPECT_EQ(s.hits(), 0);
+    EXPECT_FALSE(s.isSunk());
+}
+
+TEST(ShipTest, RegisterHitIncrementsCounter) {
+    Ship s(ShipType::Cruiser);
+    s.registerHit();
+    EXPECT_EQ(s.hits(), 1);
+    s.registerHit();
+    EXPECT_EQ(s.hits(), 2);
+}
+
+TEST(ShipTest, ExtraHitsBeyondLengthAreClamped) {
+    Ship s(ShipType::Destroyer); // length 2
+    s.registerHit();
+    s.registerHit();
+    s.registerHit(); // should not go to 3
+    EXPECT_EQ(s.hits(), 2);
+    EXPECT_TRUE(s.isSunk());
+}
+
+TEST(ShipTest, IsSunkAfterAllHits) {
+    Ship s(ShipType::Battleship); // length 4
+    for (int i = 0; i < 4; ++i) {
+        EXPECT_FALSE(s.isSunk());
+        s.registerHit();
+    }
+    EXPECT_TRUE(s.isSunk());
+}
+
+TEST(ShipTest, DefaultOrientationIsHorizontal) {
+    Ship s(ShipType::Destroyer);
+    EXPECT_EQ(s.orientation(), Orientation::Horizontal);
+}
+
+TEST(ShipTest, SetOrientationUpdatesField) {
+    Ship s(ShipType::Destroyer);
+    s.setOrientation(Orientation::Vertical);
+    EXPECT_EQ(s.orientation(), Orientation::Vertical);
+}
+
+TEST(ShipTest, StandardFleetHasFiveEntries) {
+    EXPECT_EQ(standardFleet.size(), 5u);
+}
+
+TEST(ShipTest, StandardFleetContainsEveryType) {
+    auto contains = [&](ShipType t) {
+        for (auto s : standardFleet)
+            if (s == t)
+                return true;
+        return false;
+    };
+    EXPECT_TRUE(contains(ShipType::Carrier));
+    EXPECT_TRUE(contains(ShipType::Battleship));
+    EXPECT_TRUE(contains(ShipType::Cruiser));
+    EXPECT_TRUE(contains(ShipType::Submarine));
+    EXPECT_TRUE(contains(ShipType::Destroyer));
+}
+
+// ===========================================================================
+// Board
+// ===========================================================================
+
 TEST(BoardTest, PlaceShipWithinBounds) {
     Board board;
     auto destroyer = std::make_shared<Ship>(ShipType::Destroyer, Orientation::Horizontal);
@@ -76,6 +178,7 @@ TEST(BoardTest, VerticalShipCannotOverflowBottom) {
     EXPECT_FALSE(board.placeShip(carrier, {0, 6}));
 }
 
+
 TEST(BoardTest, DefaultSizeIsTen) {
     Board board;
     EXPECT_EQ(board.size(), Board::DEFAULT_SIZE);
@@ -133,40 +236,3 @@ TEST(EngineTest, DefaultEngineUsesDefaultSize) {
     BattleshipEngine engine;
     EXPECT_EQ(engine.boardSize(), Board::DEFAULT_SIZE);
 }
-
-// TEST(EngineTest, PlacementPhaseAndTurnProgression) {
-//     BattleshipEngine engine(OpponentType::LocalAI);
-
-//     // 1. Verify engine starts in placement phase
-//     EXPECT_EQ(engine.getSnapshot().state, MatchState::PlacementPhase);
-//     EXPECT_FALSE(engine.isPlacementComplete());
-
-//     // 2. Cannot fire before finishing placement
-//     EXPECT_FALSE(engine.humanFire({0, 0}));
-
-//     // 3. Complete placement
-//     engine.randomizeHumanFleet();
-//     EXPECT_TRUE(engine.isPlacementComplete());
-//     EXPECT_EQ(engine.getSnapshot().state, MatchState::PlayerTurn);
-
-//     // 4. Fire until a miss occurs (hits retain the turn due to the consecutive hit rule)
-//     bool missed = false;
-//     for (int y = 0; y < Board::SIZE && !missed; ++y) {
-//         for (int x = 0; x < Board::SIZE && !missed; ++x) {
-//             if (engine.getOpponentBoard().getCell(x, y) == CellState::Empty) {
-//                 EXPECT_TRUE(engine.humanFire({x, y}));
-//                 missed = true;
-//             }
-//         }
-//     }
-
-//     // After a miss, turn transfers to Opponent
-//     EXPECT_EQ(engine.getSnapshot().state, MatchState::OpponentTurn);
-
-//     // AI timer delay simulation: update with 2.0s triggers bot turn
-//     engine.update(2.1f);
-
-//     // Turn should either remain OpponentTurn (if bot hit our ship) or return to PlayerTurn (if bot missed)
-//     MatchState stateAfterAI = engine.getSnapshot().state;
-//     EXPECT_TRUE(stateAfterAI == MatchState::PlayerTurn || stateAfterAI == MatchState::OpponentTurn);
-// }

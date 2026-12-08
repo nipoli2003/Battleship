@@ -1,8 +1,8 @@
 #include "controller/LocalMatch.hpp"
 #include "helpers/Log.hpp"
 
-LocalMatch::LocalMatch(int humanPlayerIdx, BotDifficulty difficulty, int boardSize)
-    : m_engine(boardSize), m_bot(boardSize), m_humanIdx(humanPlayerIdx), m_botIdx(1 - humanPlayerIdx) {
+LocalMatch::LocalMatch(int humanPlayerIdx, BotDifficulty difficulty, Ms botDelay, int boardSize)
+    : m_engine(boardSize), m_bot(boardSize), m_humanIdx(humanPlayerIdx), m_botIdx(1 - humanPlayerIdx), m_botDelay(botDelay) {
     m_bot.setDifficulty(difficulty);
     m_engine.startNewGame();
 }
@@ -96,5 +96,5 @@ std::optional<Protocol::StateUpdate> LocalMatch::consumeUpdate() {
 }
 
 void LocalMatch::addBotDelay() {
-    m_fireTime = std::chrono::steady_clock::now() + std::chrono::milliseconds(m_tickDelay);
+    m_fireTime = std::chrono::steady_clock::now() + m_botDelay;
 }
