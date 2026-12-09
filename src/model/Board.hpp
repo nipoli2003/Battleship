@@ -60,7 +60,7 @@ enum class AttackResult {
 using FleetPlacement = std::vector<std::pair<ShipType, std::pair<Coordinate, Orientation>>>;
 
 /**
- * @brief A 10x10 Battleship board.
+ * @brief A square Battleship board (size 8-12).
  *
  * The board stores ship ownership and shot history, and is responsible for
  * validating and applying placements and attacks.
