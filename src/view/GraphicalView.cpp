@@ -1503,6 +1503,19 @@ void GraphicalView::handleBoardClicks(int ex, int ey, int n, const std::vector<i
     }
 }
 
+void GraphicalView::renderBoards(const ClientState& state, int top, bool revealEnemy,
+                                 Color enemyTitleColor, int& homeX, int& enemyX) {
+    const int n = state.boardSize;
+    const int gw = n * cellSize(n);
+    homeX = VIRTUAL_WIDTH / 2 - gw - 50;
+    enemyX = VIRTUAL_WIDTH / 2 + 50;
+
+    drawTC("YOUR FLEET", homeX + gw / 2.0f, top - 70, 22, COL_TEXT);
+    drawTC(revealEnemy ? "ENEMY FLEET" : "ENEMY WATERS", enemyX + gw / 2.0f, top - 70, 22, enemyTitleColor);
+    drawGrid(homeX, top, state.yourBoard, n, false, false);
+    drawGrid(enemyX, top, state.enemyBoard, n, !revealEnemy, !revealEnemy);
+}
+
 void GraphicalView::renderGame(const ClientState& state) {
     const bool showAbilities = !state.isBotMatch;
     const bool inputOK = !m_showSettingsModal && !m_showExitConfirm;
@@ -1518,11 +1531,9 @@ void GraphicalView::renderGame(const ClientState& state) {
 
     const int n = state.boardSize;
     const int cs = cellSize(n), gw = n * cs;
-    const int hgx = VIRTUAL_WIDTH / 2 - gw - 50, egx = VIRTUAL_WIDTH / 2 + 50, gy = 160;
-    drawTC("YOUR FLEET", hgx + gw / 2.0f, gy - 70, 22, COL_TEXT);
-    drawTC("ENEMY WATERS", egx + gw / 2.0f, gy - 70, 22, myTurn ? COL_ACCENT : COL_TEXT);
-    drawGrid(hgx, gy, state.yourBoard, n, false, false);
-    drawGrid(egx, gy, state.enemyBoard, n, true, true);
+    const int gy = 160;
+    int hgx, egx;
+    renderBoards(state, gy, false, myTurn ? COL_ACCENT : COL_TEXT, hgx, egx);
 
     if (state.lastAbilityType == (int)Protocol::AbilityType::Sonar && state.lastAbilityX != -1) {
         bool iShot = state.lastShooter == state.localPlayerIdx;
@@ -1675,21 +1686,15 @@ void GraphicalView::renderGameOver(const ClientState& state) {
     const Color tone = won ? COL_GOOD : COL_BAD;
     const float cx = VIRTUAL_WIDTH / 2.0f;
 
-    // tinted glow behind the panel
-    for (int i = 0; i < 8; ++i)
-        DrawCircleV(Vector2{cx, VIRTUAL_HEIGHT / 2.0f}, 420.0f - i * 45.0f, Fade(tone, 0.015f));
+    drawTitleText(headline, cx, 24, 52, 8.0f, tone);
+    drawTC("Final fleet positions", cx, 84, 20, COL_TEXT_DIM);
 
-    Rectangle p{cx - 280, 140, 560, 360};
-    drawPanel(p, 20, COL_PANEL, tone);
-    fillRounded(Rectangle{cx - 60, p.y + 22, 120, 5}, 2.5f, tone);
+    const int top = 160;
+    int left, right;
+    renderBoards(state, top, true, COL_TEXT, left, right);
 
-    drawTitleText(headline, cx, p.y + 60, 84, 12.0f, tone);
-
-    const char* msg = state.statusMessage.c_str();
-    float fs = textW(msg, 22) > p.width - 60 ? 17.0f : 22.0f;
-    drawTC(msg, cx, p.y + 180, fs, COL_TEXT);
-
-    Rectangle btnMenu{cx - 110.f, p.y + p.height - 90.f, 220.f, 50.f};
+    const int gw = state.boardSize * cellSize(state.boardSize);
+    Rectangle btnMenu{cx - 110.f, top + gw + 48.f, 220.f, 50.f};
     bool hovMenu = CheckCollisionPointRec(getVirtualMousePosition(), btnMenu);
     drawButton(btnMenu, "Back to Menu", hovMenu, ButtonStyle::Primary);
     if (hovMenu && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
