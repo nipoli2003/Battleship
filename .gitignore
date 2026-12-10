@@ -10,6 +10,7 @@ compile_commands.json
 !.vscode/tasks.json
 !.vscode/launch.json
 .VSCodeCounter
+.ccls-cache
 
 # coverage report
 build-coverage/

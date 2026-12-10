@@ -141,6 +141,16 @@ class GraphicalView : public IView {
      */
     void renderGameOver(const ClientState& state);
 
+    /**
+     * @brief Renders both boards using the shared match layout.
+     * @param state Current client state.
+     * @param top Top edge of the boards.
+     * @param revealEnemy Whether enemy ships should be visible.
+     * @param homeX Receives the left board X position.
+     * @param enemyX Receives the right board X position.
+     */
+    void renderBoards(const ClientState& state, int top, bool revealEnemy, Color enemyTitleColor, int& homeX, int& enemyX);
+
     // drawing helpers
     /**
      * @brief Renders the settings modal dialog.

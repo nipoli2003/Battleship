@@ -63,6 +63,8 @@ void BattleshipEngine::finishPlacement() {
 
 bool BattleshipEngine::fire(int playerIdx, Coordinate target) {
     // playerIdx fires at the opponent's board
+    if (m_snapshot.state == MatchState::Victory || m_snapshot.state == MatchState::Defeat)
+        return false;
     bool isPlayer0Turn = (m_snapshot.state == MatchState::PlayerTurn);
     if (playerIdx == 0 && !isPlayer0Turn)
         return false;
@@ -193,7 +195,8 @@ Protocol::StateUpdate BattleshipEngine::buildPlayerSnapshot(int playerIdx) const
         for (int x = 0; x < n; ++x) {
             out.yourBoard.push_back(static_cast<int>(myBoard.getCell(x, y)));
             CellState ec = foeBoard.getCell(x, y);
-            if (ec != CellState::Empty && ec != CellState::Hit && ec != CellState::Miss)
+            const bool gameOver = m_snapshot.state == MatchState::Victory || m_snapshot.state == MatchState::Defeat;
+            if (!gameOver && ec != CellState::Empty && ec != CellState::Hit && ec != CellState::Miss)
                 ec = CellState::Empty; // hide unshot ships
             out.enemyBoard.push_back(static_cast<int>(ec));
         }
@@ -218,6 +221,8 @@ bool BattleshipEngine::hasActiveShip(int playerIdx, ShipType type) const {
 }
 
 int BattleshipEngine::useAbility(int playerIdx, Protocol::AbilityType ability, Coordinate target, Orientation orientation) {
+    if (m_snapshot.state == MatchState::Victory || m_snapshot.state == MatchState::Defeat)
+        return -1;
     const int ability_number = static_cast<int>(ability);
 
     // 1. Once per game
