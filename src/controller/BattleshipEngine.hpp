@@ -9,6 +9,8 @@
 #include "model/Protocol.hpp"
 #include "model/Board.hpp"
 #include "model/Protocol.hpp"
+#include "model/IslandGenerator.hpp"
+#include <random>
 
 /**
  * @brief Coordinates the gameplay logic for a two-player Battleship match.
@@ -22,7 +24,7 @@ class BattleshipEngine {
      * @brief Creates a fresh engine with default match state.
      * @param boardSize Width/height of both players' boards.
      */
-    explicit BattleshipEngine(int boardSize = Board::DEFAULT_SIZE);
+    explicit BattleshipEngine(int boardSize = Board::DEFAULT_SIZE, bool useIslands = true);
 
     /// @brief Board width/height used in this match
     [[nodiscard]] int boardSize() const noexcept { return m_boards[0].size(); }
@@ -102,6 +104,13 @@ class BattleshipEngine {
      */
     Protocol::StateUpdate buildPlayerSnapshot(int playerIdx) const;
 
+    /**
+     * @brief Creates islands' mask for the board
+     * 
+     * @return constant vectors of positions of the islands
+     */
+    [[nodiscard]] const std::vector<int>& islandMask() const { return m_islandMask; }
+
   private:
     // Returns true if the player has a non-sunk ship of this type
     bool hasActiveShip(int playerIdx, ShipType type) const;
@@ -118,4 +127,9 @@ class BattleshipEngine {
     std::string m_sonarLog[2];
     std::string m_torpedoLog[2];
     std::string m_bombingRunLog[2];
+
+    // variables for island generation
+    bool m_useIslands{true};
+    std::vector<int> m_islandMask;
+    std::mt19937 m_rng{std::random_device{}()};
 };

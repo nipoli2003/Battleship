@@ -941,8 +941,9 @@ void GraphicalView::drawBoardSizeSelector(float centerX, float y, bool acceptInp
     }
 }
 
-void GraphicalView::resetPlacementState(int boardSize) {
+void GraphicalView::resetPlacementState(int boardSize, const std::vector<int>& islandMask) {
     m_localBoard = Board(boardSize);
+    if (!islandMask.empty()) m_localBoard.applyIslands(islandMask);
     m_pendingPlacements.clear();
     m_placementOrientation = Orientation::Horizontal;
     m_placementSent = false;
@@ -980,7 +981,7 @@ void GraphicalView::render(const ClientState& state) {
 
     // Reset UI placement state on scene entry.
     if (state.scene == AppScene::InGame && m_prevScene != AppScene::InGame) {
-        resetPlacementState(state.boardSize);
+        resetPlacementState(state.boardSize, state.islandMask);
     }
     m_prevScene = state.scene;
 
@@ -1163,8 +1164,10 @@ void GraphicalView::renderLobbySetup(const ClientState& /*state*/) {
     Vector2 mouse = getVirtualMousePosition();
     const float pw = 440.0f, py = 140.0f;
     const float px = (VIRTUAL_WIDTH - pw) / 2.0f;
-    float nextY = py + (m_isCreating ? 188.0f : 216.0f);
-    const float panelH = m_isCreating ? 340.0f : 344.0f;
+    
+    // --- ADJUSTED HEIGHT AND NEXTY TO MAKE ROOM FOR THE TOGGLE ---
+    float nextY = py + (m_isCreating ? 240.0f : 216.0f); 
+    const float panelH = m_isCreating ? 380.0f : 344.0f;
     drawPanel(Rectangle{px, py, pw, panelH}, 18);
 
     float fw = pw - 80.0f, fh = 44.0f, fx = px + 40.0f;
@@ -1188,7 +1191,18 @@ void GraphicalView::renderLobbySetup(const ClientState& /*state*/) {
         if (codeSel && !m_showSettingsModal)
             handleTextInput(m_codeInput, 6);
     } else {
-        drawBoardSizeSelector(VIRTUAL_WIDTH / 2.0f, py + 118.0f, !m_showSettingsModal);
+        drawBoardSizeSelector(cx, py + 118.0f, !m_showSettingsModal);
+        
+        // --- ADD THE ISLAND TOGGLE BUTTON ---
+        Rectangle btnIslands{cx - 120.0f, py + 172.0f, 240.0f, 40.0f};
+        bool hovIslands = !m_showSettingsModal && CheckCollisionPointRec(mouse, btnIslands);
+        std::string islandText = "Islands: " + std::string(m_selectedUseIslands ? "ON" : "OFF");
+        drawButton(btnIslands, islandText.c_str(), hovIslands, m_selectedUseIslands ? ButtonStyle::Primary : ButtonStyle::Secondary);
+        if (hovIslands && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+            playClick();
+            m_selectedUseIslands = !m_selectedUseIslands;
+        }
+        // ------------------------------------
     }
 
     Rectangle btnConn{px + (pw - 300.f) / 2.f, nextY, 300.f, 46.f};
@@ -1198,7 +1212,8 @@ void GraphicalView::renderLobbySetup(const ClientState& /*state*/) {
         playClick();
         if (m_owner) {
             if (m_isCreating)
-                m_owner->connectAndCreate(m_ipInput, 9000, m_selectedBoardSize);
+                // Pass m_selectedUseIslands to the controller
+                m_owner->connectAndCreate(m_ipInput, 9000, m_selectedBoardSize, m_selectedUseIslands); 
             else
                 m_owner->connectAndJoin(m_ipInput, 9000, m_codeInput);
         }
@@ -1280,7 +1295,7 @@ void GraphicalView::drawLocalBoard(int startX, int startY, const Board& board) {
     drawGrid(startX, startY, cells, n, false, false);
 }
 
-void GraphicalView::renderPlacement(const ClientState& /*state*/) {
+void GraphicalView::renderPlacement(const ClientState& state) {
     const bool inputOK = !m_showSettingsModal && !m_showExitConfirm;
     const float cx = VIRTUAL_WIDTH / 2.0f;
     Vector2 mouse = getVirtualMousePosition();
@@ -1401,7 +1416,7 @@ void GraphicalView::renderPlacement(const ClientState& /*state*/) {
         drawButton(btnClear, "Clear", hovClear);
         if (hovClear && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
             playClickMenu();
-            resetPlacementState(m_localBoard.size());
+            resetPlacementState(m_localBoard.size(), state.islandMask);
         }
 
         if (m_pendingPlacements.size() == standardFleet.size()) {
@@ -1440,28 +1455,55 @@ void GraphicalView::drawGrid(int startX, int startY, const std::vector<int>& cel
     const int gw = n * cs;
     Rectangle frame{(float)startX - 34.0f, (float)startY - 34.0f, (float)gw + 46.0f, (float)gw + 46.0f};
     drawPanel(frame, 12, Color{11, 22, 36, 245}, isEnemy ? Fade(COL_ACCENT, 0.7f) : COL_PANEL_EDGE);
+    
     for (int i = 0; i < n; ++i) {
         char col[2] = {static_cast<char>('A' + i), 0};
         drawTC(col, startX + i * cs + cs / 2.0f, startY - 26.0f, 15, COL_TEXT_DIM);
         std::string row = std::to_string(i + 1);
         drawTC(row.c_str(), startX - 17.0f, startY + i * cs + (cs - 15) / 2.0f, 15, COL_TEXT_DIM);
     }
+    
     auto valAt = [&](int x, int y) {
         int idx = y * n + x;
         return idx < (int)cells.size() ? cells[idx] : static_cast<int>(CellState::Empty);
     };
-    auto isShip = [&](int v) { return v != (int)CellState::Empty && v != (int)CellState::Hit && v != (int)CellState::Miss; };
+    
+    // UPDATED: Ignore islands when identifying ships
+    auto isShip = [&](int v) { 
+        return v != (int)CellState::Empty && v != (int)CellState::Hit && 
+               v != (int)CellState::Miss && v != (int)CellState::Island; 
+    };
+    
     for (int y = 0; y < n; ++y) for (int x = 0; x < n; ++x) {
         Rectangle cell{(float)(startX + x * cs), (float)(startY + y * cs), (float)cs, (float)cs};
-        DrawRectangleRec(cell, ((x + y) & 1) ? COL_WATER_A : COL_WATER_B);
-        DrawRectangleLinesEx(cell, 1, Fade(COL_GRID, 0.55f));
         int v = valAt(x, y);
+        Vector2 center{cell.x + cs / 2.0f, cell.y + cs / 2.0f};
+
+        // --- NEW: DRAW ISLANDS ---
+        if (v == (int)CellState::Island) {
+            // Base dark earthy green
+            DrawRectangleRec(cell, Color{45, 70, 50, 255});
+            
+            // Jagged rock/tree shapes
+            DrawCircleV({center.x - cs*0.1f, center.y + cs*0.1f}, cs * 0.35f, Color{30, 50, 35, 255});
+            DrawCircleV({center.x + cs*0.1f, center.y + cs*0.15f}, cs * 0.30f, Color{30, 50, 35, 255});
+            
+            // Lighter highlights on top
+            DrawCircleV({center.x - cs*0.05f, center.y - cs*0.1f}, cs * 0.20f, Color{70, 100, 70, 255});
+            DrawCircleV({center.x + cs*0.15f, center.y - cs*0.05f}, cs * 0.15f, Color{70, 100, 70, 255});
+        } else {
+            // Normal water
+            DrawRectangleRec(cell, ((x + y) & 1) ? COL_WATER_A : COL_WATER_B);
+        }
+        
+        DrawRectangleLinesEx(cell, 1, Fade(COL_GRID, 0.55f));
+        
         if (!hideShips && isShip(v)) {
             Rectangle hull{cell.x + 3, cell.y + 3, cell.width - 6, cell.height - 6};
             fillRounded(hull, 6, Color{104, 126, 148, 255});
             fillRounded(Rectangle{hull.x + 3, hull.y + 3, hull.width - 6, 4}, 2, Fade(WHITE, 0.14f));
         }
-        Vector2 center{cell.x + cs / 2.0f, cell.y + cs / 2.0f};
+        
         if (v == (int)CellState::Hit) {
             fillRounded(Rectangle{cell.x + 2, cell.y + 2, cell.width - 4, cell.height - 4}, 6, Color{120, 28, 34, 255});
             float pulse = 0.5f + 0.5f * std::sin(t * 6.0f + x * 1.3f + y * 0.7f);
@@ -1470,7 +1512,9 @@ void GraphicalView::drawGrid(int startX, int startY, const std::vector<int>& cel
         } else if (v == (int)CellState::Miss) {
             DrawRing(center, cs * 0.2f, cs * 0.24f, 0, 360, 24, Fade(COL_ACCENT, 0.55f));
             DrawCircleV(center, cs * 0.08f, Fade(WHITE, 0.85f));
-        } else if (isEnemy && inputOK && CheckCollisionPointRec(mouse, cell)) {
+        
+        // UPDATED: Prevent crosshair hover from appearing on islands
+        } else if (isEnemy && inputOK && v != (int)CellState::Island && CheckCollisionPointRec(mouse, cell)) {
             DrawRectangleRec(cell, Fade(COL_ACCENT, 0.22f));
             DrawRectangleLinesEx(cell, 2, COL_ACCENT);
         }
@@ -1483,11 +1527,15 @@ void GraphicalView::handleBoardClicks(int ex, int ey, int n, const std::vector<i
     Vector2 mouse = getVirtualMousePosition();
     int x = (int)(mouse.x - ex) / cs, y = (int)(mouse.y - ey) / cs;
     if (x < 0 || x >= n || y < 0 || y >= n) return;
+    
     const int idx = y * n + x;
     if (idx < (int)enemyBoard.size()) {
-        const CellState cell = static_cast<CellState>(enemyBoard[idx]);
+        CellState cell = static_cast<CellState>(enemyBoard[idx]);
+        
+        // Only block hits and misses. Islands can now be clicked.
         if (cell == CellState::Hit || cell == CellState::Miss) return;
     }
+    
     if (m_abilityMode == AbilityMode::None) {
         if (m_owner) m_owner->sendShot(x, y);
         AudioManager::instance().playSFX(SoundEffect::FireSalvo);
@@ -1666,6 +1714,9 @@ void GraphicalView::renderGame(const ClientState& state) {
         playClick();
         m_showExitConfirm = true;
     }
+
+    // --- SETTINGS BUTTON
+    drawSettingsTriggerButton(40.0f, VIRTUAL_HEIGHT - 65.0f);
 }
 
 void GraphicalView::renderGameOver(const ClientState& state) {

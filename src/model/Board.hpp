@@ -34,14 +34,8 @@ struct Coordinate {
  * @brief State of a single cell on the board.
  */
 enum class CellState {
-    Empty,     
-    Hit,        
-    Miss,    
-    Carrier, 
-    Battleship, 
-    Cruiser, 
-    Submarine, 
-    Destroyer  
+    Empty, Hit, Miss, Island,    
+    Carrier, Battleship, Cruiser, Submarine, Destroyer  
 };
 
 /**
@@ -151,6 +145,13 @@ class Board {
      */
     FleetPlacement generateRandomFleet(std::mt19937 &rng);
 
+    /**
+     * @brief Places island tiles on the board
+     * 
+     * @param mask 
+     */
+    void applyIslands(const std::vector<int>& mask);
+
   private:
     /**
      * @brief Checks whether the given coordinate lies inside the board.
@@ -165,4 +166,5 @@ class Board {
     std::vector<std::vector<CellState>> m_grid; ///< Cell-by-cell board state.
     std::vector<std::vector<std::shared_ptr<Ship>>> m_shipGrid; ///< Ship reference at each cell.
     std::vector<std::shared_ptr<Ship>> m_placedShips; ///< Ships currently placed on the board.
+    std::vector<int> m_islandMask; ///< Store it to re-apply on reset
 };

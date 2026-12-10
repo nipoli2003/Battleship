@@ -22,7 +22,7 @@ class GameSession {
      * @brief Creates an empty game session.
      * @param boardSize Board size which is passed to the engine.
      */
-    explicit GameSession(int boardSize = Board::DEFAULT_SIZE) : m_engine(boardSize) {}
+    explicit GameSession(int boardSize, bool useIslands = true) : m_engine(boardSize, useIslands) {}
 
     /**
      * @brief Submits a player’s fleet placement for the current match.

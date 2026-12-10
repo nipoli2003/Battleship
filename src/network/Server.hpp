@@ -82,6 +82,7 @@ class GameServer {
         std::string lobby_code;                          ///< Active lobby code if in a lobby.
         int boardSize = Board::DEFAULT_SIZE;             ///< Board size requested when creating a lobby.
         int player_idx = -1;                             ///< Player index (0 or 1) in a match.
+        bool useIslands = true;                          ///< Boolean to select Islands generation
         std::unique_ptr<asio::steady_timer> lobby_timer; ///< Expiration timer for a created lobby.
     };
     using ClientPtr = std::shared_ptr<Client>; ///< Shared pointer to a client.
@@ -94,7 +95,7 @@ class GameServer {
          * @brief Constructs a session associated with an I/O context.
          * @param boardSize Board size which is passed to the game.
          */
-        Session(asio::io_context &, int boardSize) : game(boardSize) {}
+        Session(asio::io_context &, int boardSize, bool useIslands) : game(boardSize, useIslands) {}
         int id = 0;           ///< Unique session identifier.
         GameSession game;     ///< Underlying Battleship game state.
         ClientPtr clients[2]; ///< Connected players for index 0 and 1.
@@ -173,12 +174,13 @@ class GameServer {
      */
     void handle_session_message(ClientPtr c, const std::string &line);
 
-    /**
+        /**
      * @brief Creates a new lobby and starts its expiration timer.
      * @param c Client creating the lobby.
      * @param boardSize size of the boards of the lobby
+     * @param useIslands whether islands should be generated
      */
-    void handle_create(ClientPtr c, int boardSize);
+    void handle_create(ClientPtr c, int boardSize, bool useIslands);
 
     /**
      * @brief Joins an existing lobby and starts a match if valid.

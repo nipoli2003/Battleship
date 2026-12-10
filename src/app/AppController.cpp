@@ -70,6 +70,10 @@ void AppController::applyLocalSnapshot(const Protocol::StateUpdate &snap) {
     // Update the state properly
     m_state.serverState = snap.state;
     m_state.statusMessage = snap.statusMessage;
+    
+    m_state.boardSize = snap.boardSize;
+    m_state.islandMask = snap.islandMask;
+
     m_state.yourBoard = snap.yourBoard;
     m_state.enemyBoard = snap.enemyBoard;
     
@@ -149,6 +153,7 @@ void AppController::handleNetEvent(const Network::NetEvent& ev) {
             m_state.serverState    = msg.state;
             m_state.statusMessage  = msg.statusMessage;
             m_state.boardSize      = msg.boardSize;
+            m_state.islandMask     = msg.islandMask; 
             m_state.yourBoard      = msg.yourBoard;
             m_state.enemyBoard     = msg.enemyBoard;
             m_state.abilityCharges = msg.ability_charges;
@@ -174,6 +179,9 @@ void AppController::handleNetEvent(const Network::NetEvent& ev) {
         }
         else if constexpr (std::is_same_v<T, Protocol::ServerError>) {
             std::cerr << "[app] server error: " << msg.error << "\n";
+            if (msg.error == "Invalid placement") {
+                m_view.resetPlacementUIFlag();
+            }
         }
         else if constexpr (std::is_same_v<T, Network::Disconnected>) {
             m_state.lobbySubState = LobbySubState::Error;
@@ -183,7 +191,7 @@ void AppController::handleNetEvent(const Network::NetEvent& ev) {
             if (msg.success) {
                 switch (m_pendingAction) {
                 case PendingAction::CreateLobby:
-                    m_net->createLobby(m_pendingBoardSize);
+                    m_net->createLobby(m_pendingBoardSize, m_pendingUseIslands);
                     break;
                 case PendingAction::JoinLobby:
                     m_net->joinLobby(m_pendingCode);
@@ -201,7 +209,7 @@ void AppController::handleNetEvent(const Network::NetEvent& ev) {
     }, ev);
 }
 
-void AppController::connectAndCreate(const std::string& ip, int port, int boardSize) {
+void AppController::connectAndCreate(const std::string& ip, int port, int boardSize, bool useIslands) {
     m_state.isBotMatch = false;
     if (!m_net) m_net = std::make_unique<NetworkClient>();
 
@@ -209,6 +217,7 @@ void AppController::connectAndCreate(const std::string& ip, int port, int boardS
     m_state.lobbyError.clear();
     m_pendingAction = PendingAction::CreateLobby;
     m_pendingBoardSize = boardSize;
+    m_pendingUseIslands = useIslands;
     m_pendingCode.clear();
 
     m_net->connectAsync(ip, port);

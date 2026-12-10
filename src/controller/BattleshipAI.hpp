@@ -17,7 +17,8 @@ enum class CellKnowledge {
     Unknown,
     Miss,
     Hit,
-    Sunk
+    Sunk,
+    Island
 };
 
 enum class BotDifficulty {
