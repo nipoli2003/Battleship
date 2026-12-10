@@ -65,7 +65,7 @@ class NetworkClient {
     /**
      * @brief returns the current IP address of the client
      */
-    std::string getIP() const;
+    std::string getIP() const noexcept;
 
     // Lobby
     /**

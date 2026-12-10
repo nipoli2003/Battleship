@@ -14,6 +14,18 @@ TEST(AppControllerTest, OpenLobbySetupTransitions) {
     app.openLobbySetup();
     EXPECT_EQ(app.state().scene, AppScene::OnlineLobbyWait);
     EXPECT_EQ(app.state().lobbySubState, LobbySubState::Setup);
+    EXPECT_FALSE(app.state().localIPAddress.empty());
+}
+
+// this was a bug I found in GraphicalView
+TEST(AppControllerTest, ReopeningLobbyRefreshesCachedIPAddress) {
+    AppController app;
+    app.openLobbySetup();
+    app.resetToMenu();
+
+    app.openLobbySetup();
+
+    EXPECT_FALSE(app.state().localIPAddress.empty());
 }
 
 TEST(AppControllerTest, GoToMenuTransitions) {

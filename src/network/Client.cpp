@@ -103,15 +103,18 @@ void NetworkClient::disconnect() noexcept {
 }
 
 // a trick I found on google: try to connect to any local IP, to see which interface the host is using, independent of the OS
-std::string NetworkClient::getIP() const {
-    sockpp::udp_socket udp;
-    if (udp.connect(sockpp::inet_address("192.168.0.1", 80)) || udp.connect(sockpp::inet_address("10.0.0.1", 80))) {
-        auto addr = udp.address();
-        if (addr) {
-            std::string s = addr.to_string();
-            return s.find(':') ? s.substr(0, s.find(':')) : s;
+std::string NetworkClient::getIP() const noexcept {
+    try {
+        sockpp::udp_socket udp;
+        if (udp.connect(sockpp::inet_address("192.168.0.1", 80)) || udp.connect(sockpp::inet_address("10.0.0.1", 80))) {
+            auto addr = udp.address();
+            if (addr) {
+                std::string s = addr.to_string();
+                const auto separator = s.find(':');
+                return separator == std::string::npos ? s : s.substr(0, separator);
+            }
         }
-    }
+    } catch (...) {}
     return "127.0.0.1";
 }
 
