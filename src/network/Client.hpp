@@ -62,6 +62,11 @@ class NetworkClient {
      */
     void disconnect() noexcept;
 
+    /**
+     * @brief returns the current IP address of the client
+     */
+    std::string getIP() const;
+
     // Lobby
     /**
      * @brief Requests creation of a new lobby on the server.
