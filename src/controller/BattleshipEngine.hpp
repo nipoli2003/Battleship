@@ -100,9 +100,10 @@ class BattleshipEngine {
      * - yourBoard shows ships; enemyBoard masks present ships as Empty.
      * - Victory/Defeat are flipped correctly per perspective.
      * @param playerIdx Player whose perspective should be generated.
+     * @param revealEnemy Do not mask the ships on the enemy board
      * @return The serialized state snapshot for that player.
      */
-    Protocol::StateUpdate buildPlayerSnapshot(int playerIdx) const;
+    Protocol::StateUpdate buildPlayerSnapshot(int playerIdx, bool revealEnemy = false) const;
 
     /**
      * @brief Creates islands' mask for the board

@@ -318,7 +318,7 @@ void GameServer::handle_session_message(ClientPtr c, const std::string &line) {
             return;
         }
         if (s->game.isOver()) {
-            push_state(s);
+            push_state(s, true);
             s->over = true;
             for (int i = 0; i < 2; ++i) {
                 bool won = (i == idx);
@@ -358,6 +358,8 @@ void GameServer::handle_disconnect(ClientPtr c) {
                 int other = 1 - c->player_idx;
                 auto &o = s->clients[other];
                 if (o && o->state == Client::State::InSession) {
+                    // send the unmasked enemy state, since the other client disconnected
+                    send_line(o, Protocol::to_json(s->game.buildSnapshot(other, true)));
                     send_line(o, Protocol::to_json(Protocol::GameOver{
                                      .result = Protocol::UserState::Victory,
                                      .message = "Your opponent disconnected. You win by default."}));
@@ -429,11 +431,11 @@ void GameServer::close_client(ClientPtr c) {
     m_all_clients.erase(c);
 }
 
-void GameServer::push_state(SessionPtr s) {
+void GameServer::push_state(SessionPtr s, bool revealEnemy) {
     for (int i = 0; i < 2; ++i) {
         auto &c = s->clients[i];
         if (!c || c->state == Client::State::Closed)
             continue;
-        send_line(c, Protocol::to_json(s->game.buildSnapshot(i)));
+        send_line(c, Protocol::to_json(s->game.buildSnapshot(i, revealEnemy)));
     }
 }

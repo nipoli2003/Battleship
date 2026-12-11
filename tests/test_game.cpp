@@ -198,6 +198,34 @@ TEST(GameTest, TestGameStart) {
               aliceWon ? Protocol::UserState::Defeat : Protocol::UserState::Victory);
 }
 
+TEST(GameTest, DisconnectSendsUnmaskedEnemyBoardBeforeGameOver) {
+    ServerThread st(PORT);
+    NetworkClient alice;
+    NetworkClient bob;
+    ASSERT_TRUE(alice.connect("127.0.0.1", PORT));
+    ASSERT_TRUE(bob.connect("127.0.0.1", PORT));
+
+    auto combat = startSession(alice, bob, fixedPlacement(), fixedPlacement());
+    ASSERT_TRUE(combat.has_value());
+
+    // Bob's enemy board is Alice's board. It is masked during combat.
+    EXPECT_EQ(combat->second.enemyBoard[0], static_cast<int>(CellState::Empty));
+
+    alice.disconnect();
+
+    auto finalState = waitForEvent(bob);
+    ASSERT_TRUE(finalState.has_value());
+    ASSERT_TRUE(std::holds_alternative<Protocol::StateUpdate>(*finalState));
+    const auto &snapshot = std::get<Protocol::StateUpdate>(*finalState);
+    EXPECT_EQ(snapshot.enemyBoard[0], static_cast<int>(CellState::Carrier));
+
+    auto gameOver = waitForEvent(bob);
+    ASSERT_TRUE(gameOver.has_value());
+    ASSERT_TRUE(std::holds_alternative<Protocol::GameOver>(*gameOver));
+    EXPECT_EQ(std::get<Protocol::GameOver>(*gameOver).result,
+              Protocol::UserState::Victory);
+}
+
 TEST(GameTest, CompletesLocalMatch) {
     LocalMatch match(0, BotDifficulty::Easy, Ms{0});
     match.start();

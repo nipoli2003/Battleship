@@ -229,7 +229,8 @@ class GameServer {
 
     /**
      * @brief Sends current game state snapshots to both players in a session.
-     * @param s Target session.
+     * @param s Target session
+     * @param revealEnemy if true, does not mask the enemy board
      */
-    void push_state(SessionPtr s);
+    void push_state(SessionPtr s, bool revealEnemy = false);
 };

@@ -175,7 +175,7 @@ std::string buildStatusMessage(const GameSnapshot &snap, int playerIdx) {
 }
 } // namespace
 
-Protocol::StateUpdate BattleshipEngine::buildPlayerSnapshot(int playerIdx) const {
+Protocol::StateUpdate BattleshipEngine::buildPlayerSnapshot(int playerIdx, bool revealEnemy) const {
     const Board &myBoard = getBoard(playerIdx);
     const Board &foeBoard = getBoard(1 - playerIdx);
 
@@ -221,8 +221,7 @@ Protocol::StateUpdate BattleshipEngine::buildPlayerSnapshot(int playerIdx) const
         for (int x = 0; x < n; ++x) {
             out.yourBoard.push_back(static_cast<int>(myBoard.getCell(x, y)));
             CellState ec = foeBoard.getCell(x, y);
-            const bool gameOver = m_snapshot.state == MatchState::Victory || m_snapshot.state == MatchState::Defeat;
-            if (!gameOver && ec != CellState::Empty && ec != CellState::Hit && ec != CellState::Miss && ec != CellState::Island)
+            if (!revealEnemy && ec != CellState::Empty && ec != CellState::Hit && ec != CellState::Miss && ec != CellState::Island)
                 ec = CellState::Empty; // hide unshot ships
             out.enemyBoard.push_back(static_cast<int>(ec));
         }

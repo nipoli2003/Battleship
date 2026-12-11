@@ -174,6 +174,10 @@ TEST(ServerTest, CreatorDisconnectSendsGameOverToSurvivor) {
 
     ev = waitForEvent(bob);
     ASSERT_TRUE(ev.has_value());
+    ASSERT_TRUE(std::holds_alternative<Protocol::StateUpdate>(*ev));
+
+    ev = waitForEvent(bob);
+    ASSERT_TRUE(ev.has_value());
     ASSERT_TRUE(std::holds_alternative<Protocol::GameOver>(*ev));
     EXPECT_EQ(std::get<Protocol::GameOver>(*ev).result, Protocol::UserState::Victory);
 }

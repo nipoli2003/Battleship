@@ -272,6 +272,23 @@ TEST(EngineTest, BuildPlayerSnapshotRevealsHitsOnEnemyBoard) {
     EXPECT_EQ(cellAt(snap.enemyBoard, 0, 9), CellState::Hit);
 }
 
+TEST(EngineTest, BuildPlayerSnapshotRevealsEnemyShipsAfterGameOver) {
+    BattleshipEngine e;
+    e.placeShips(0, oneDestroyer(0, 0));
+    e.placeShips(1, oneDestroyer(0, 9));
+    e.finishPlacement();
+
+    forceTurn(e, 0);
+    ASSERT_TRUE(e.fire(0, {0, 9}));
+    ASSERT_TRUE(e.fire(0, {1, 9}));
+
+    auto snap = e.buildPlayerSnapshot(0);
+    EXPECT_EQ(snap.state, Protocol::UserState::Victory);
+    // Sunk cells retain their hit marker, but are no longer masked as Empty.
+    EXPECT_EQ(cellAt(snap.enemyBoard, 0, 9), CellState::Hit);
+    EXPECT_EQ(cellAt(snap.enemyBoard, 1, 9), CellState::Hit);
+}
+
 TEST(EngineTest, BuildPlayerSnapshotFlipsForPlayer1) {
     BattleshipEngine e;
     e.placeShips(0, oneDestroyer(0, 0));
