@@ -425,11 +425,11 @@ namespace {
      * @param ship Boolean to choose if the game needs to render the ships on the background 
      * @param title Boolean to choose if we are NOT IN the main title screen (true -> in Main Title, false -> else)
      */
-    void drawOcean(float t, int W, int H, bool ship, bool calm) {
+    void drawOcean(float t, int W, int H, bool ship, bool calm, float radarCenterY) {
         DrawRectangleGradientV(0, 0, W, H, COL_BG_TOP, COL_BG_BOT);
 
         // Aligned directly with the decorative diamond under the title (y = 279)
-        const Vector2 radarCenter{W * 0.5f, 279.0f};
+        const Vector2 radarCenter{W * 0.5f, radarCenterY};
 
         // soft glow aligned with radar center
         for (int i = 0; i < 6; ++i)
@@ -695,8 +695,6 @@ void GraphicalView::drawSettingsTriggerButton(float x, float y) {
 void GraphicalView::renderSettingsModal(const ClientState& state) {
     Vector2 mouse = getVirtualMousePosition();
 
-    DrawRectangle(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT, Color{2, 6, 12, 200});
-
     float modalW = 460.0f, modalH = 340.0f;
     float modalX = (VIRTUAL_WIDTH - modalW) / 2.0f;
     float modalY = (VIRTUAL_HEIGHT - modalH) / 2.0f;
@@ -730,8 +728,6 @@ void GraphicalView::renderSettingsModal(const ClientState& state) {
 void GraphicalView::renderExitConfirmModal() {
     Vector2 mouse = getVirtualMousePosition();
 
-    DrawRectangle(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT, Color{2, 6, 12, 200});
-
     float modalW = 480.0f, modalH = 210.0f;
     float modalX = (VIRTUAL_WIDTH - modalW) / 2.0f;
     float modalY = (VIRTUAL_HEIGHT - modalH) / 2.0f;
@@ -762,8 +758,6 @@ void GraphicalView::renderExitConfirmModal() {
 }
 
 void GraphicalView::renderRulesModal() {
-    DrawRectangle(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT, Color{2, 6, 12, 200});
-
     Rectangle r{150, 60, 900, 580};
     drawPanel(r, 16, Color{15, 28, 43, 255}, COL_ACCENT);
 
@@ -997,8 +991,7 @@ void GraphicalView::render(const ClientState& state) {
     cam.zoom = static_cast<float>(SUPERSAMPLE);
     BeginMode2D(cam);
 
-    ClearBackground(COL_BG_BOT);
-    drawOcean(static_cast<float>(GetTime()), VIRTUAL_WIDTH, VIRTUAL_HEIGHT, true, state.scene == AppScene::InGame);
+    ClearBackground(BLANK); // transparent: the real ocean is drawn once, at window scale, below
 
     switch (state.scene) {
         case AppScene::TitleScreen:
@@ -1030,6 +1023,17 @@ void GraphicalView::render(const ClientState& state) {
 
     BeginDrawing();
     ClearBackground(BLACK);
+
+    // draw ocean for full window
+    float scaleForRadar = std::min(static_cast<float>(GetScreenWidth()) / VIRTUAL_WIDTH, static_cast<float>(GetScreenHeight()) / VIRTUAL_HEIGHT);
+    float oyForRadar = (GetScreenHeight() - VIRTUAL_HEIGHT * scaleForRadar) * 0.5f;
+    float radarScreenY = oyForRadar + 279.0f * scaleForRadar;
+    drawOcean(static_cast<float>(GetTime()), GetScreenWidth(), GetScreenHeight(), true, state.scene == AppScene::InGame, radarScreenY);
+
+    // dim whole window (not just virtual) if any modal is open
+    if (m_showSettingsModal || m_showExitConfirm || m_showDifficultyModal || m_showRulesModal) {
+        DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), Color{2, 6, 12, 200});
+    }
 
     float scale = std::min(static_cast<float>(GetScreenWidth()) / VIRTUAL_WIDTH,
                            static_cast<float>(GetScreenHeight()) / VIRTUAL_HEIGHT);
