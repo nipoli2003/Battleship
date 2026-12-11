@@ -223,8 +223,9 @@ class GraphicalView : public IView {
      * @param enemyStartX Left edge of the enemy board.
      * @param enemyStartY Top edge of the enemy board.
      * @param n Width/height of the board.
+     * @param isBotMatch type of game; needed for the "nuke" easter egg
      */
-    void handleBoardClicks(int enemyStartX, int enemyStartY, int n, const std::vector<int>& enemyBoard);
+    void handleBoardClicks(int enemyStartX, int enemyStartY, int n, const std::vector<int>& enemyBoard, bool isBotMatch);
 
     /**
      * @brief Resets the state used for placing ships.
@@ -257,6 +258,28 @@ class GraphicalView : public IView {
     * @param state Current client state -> needed to check the view
     */
     void updateKonamiCode(const ClientState& state);
+
+    // --- "Nuke" easter egg: multiple clicks on the same already-shot cell in a bot match (main thread only) ---
+    int m_nukeClickX{-1};            ///< Column of the cell currently being clicked, -1 = none tracked.
+    int m_nukeClickY{-1};            ///< Row of the cell currently being clicked.
+    int m_nukeClickCount{0};         ///< Consecutive clicks registered on (m_nukeClickX, m_nukeClickY).
+    float m_nukeTriggerTime{-1.0f};  ///< GetTime() when the explosion started, -1 = inactive.
+
+    /**
+     * @brief Tracks repeated clicks on an already-shot cell during a bot match and triggers the nuke easter egg.
+     * @param x Column of the clicked cell.
+     * @param y Row of the clicked cell.
+     * @param isBotMatch Whether the current match is local-vs-bot (required for the egg to arm).
+     */
+    void updateNukeEasterEgg(int x, int y, bool isBotMatch);
+
+    /**
+     * @brief Draws the oversized explosion animation and returns true while it should override the status message.
+     * @param originX Screen-space X of the enemy grid's left edge.
+     * @param originY Screen-space Y of the enemy grid's top edge.
+     * @param cs Pixel size of one board cell.
+     */
+    bool renderNukeExplosion(int originX, int originY, int cs);
 
     // --- Settings (main thread only) ---
     bool m_showSettingsModal{false};                                             ///< Whether the settings modal is visible.

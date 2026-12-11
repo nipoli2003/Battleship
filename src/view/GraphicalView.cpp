@@ -49,6 +49,10 @@ namespace {
     constexpr int KONAMI_SEQUENCE[] = { KEY_UP, KEY_UP, KEY_DOWN, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_LEFT, KEY_RIGHT };
     constexpr int KONAMI_LENGTH = 8;
 
+    // ----- nuke easter egg -------------------------------------------------
+    constexpr int NUKE_CLICKS_REQUIRED = 5;         // consecutive clicks on the same shot cell to trigger
+    constexpr float NUKE_EXPLOSION_DURATION = 2.4f; // seconds the explosion animation plays for
+
     // ---- in game text ---------------------------------------------------
     float textW(const char* t, float size) {
         return MeasureTextEx(uiFont(), t, size, spacingFor(size)).x;
@@ -1018,6 +1022,28 @@ void GraphicalView::updateKonamiCode(const ClientState &state) {
     }
 }
 
+void GraphicalView::updateNukeEasterEgg(int x, int y, bool isBotMatch) {
+    if (!isBotMatch) {
+        m_nukeClickX = m_nukeClickY = -1;
+        m_nukeClickCount = 0;
+        return;
+    }
+
+    if (x == m_nukeClickX && y == m_nukeClickY) {
+        ++m_nukeClickCount;
+    } else {
+        m_nukeClickX = x;
+        m_nukeClickY = y;
+        m_nukeClickCount = 1;
+    }
+
+    if (m_nukeClickCount >= NUKE_CLICKS_REQUIRED) {
+        m_nukeTriggerTime = static_cast<float>(GetTime());
+        m_nukeClickCount = 0; // require a fresh 5 to trigger again
+        AudioManager::instance().playSFX(SoundEffect::BombingRun);
+    }
+}
+
 void GraphicalView::render(const ClientState& state) {
     handleFullscreenToggle();
     updateKonamiCode(state);
@@ -1583,7 +1609,7 @@ void GraphicalView::drawGrid(int startX, int startY, const std::vector<int>& cel
     }
 }
 
-void GraphicalView::handleBoardClicks(int ex, int ey, int n, const std::vector<int>& enemyBoard) {
+void GraphicalView::handleBoardClicks(int ex, int ey, int n, const std::vector<int>& enemyBoard, bool isBotMatch) {
     if (!IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) return;
     const int cs = cellSize(n);
     Vector2 mouse = getVirtualMousePosition();
@@ -1592,12 +1618,12 @@ void GraphicalView::handleBoardClicks(int ex, int ey, int n, const std::vector<i
     
     const int idx = y * n + x;
     if (idx < (int)enemyBoard.size()) {
-        CellState cell = static_cast<CellState>(enemyBoard[idx]);
-        
-        // Only block hits and misses. Islands can now be clicked.
-        if (cell == CellState::Hit || cell == CellState::Miss) return;
+        const CellState cell = static_cast<CellState>(enemyBoard[idx]);
+        if (cell == CellState::Hit || cell == CellState::Miss) {
+            updateNukeEasterEgg(x, y, isBotMatch);
+            return;
+        }
     }
-    
     if (m_abilityMode == AbilityMode::None) {
         if (m_owner) m_owner->sendShot(x, y);
         AudioManager::instance().playSFX(SoundEffect::FireSalvo);
@@ -1633,18 +1659,24 @@ void GraphicalView::renderGame(const ClientState& state) {
     const bool myTurn = state.serverState == Protocol::UserState::YourTurn;
     const float cx = VIRTUAL_WIDTH / 2.0f, t = (float)GetTime();
     Vector2 mouse = getVirtualMousePosition();
-    Color statusColor = myTurn ? COL_GOOD : COL_WARN;
-    float statusW = std::max(260.0f, textW(state.statusMessage.c_str(), 22) + 70.0f);
+
+    const bool nukeActive = (m_nukeTriggerTime >= 0.0f) && (static_cast<float>(GetTime()) - m_nukeTriggerTime <= NUKE_EXPLOSION_DURATION);
+    const char* displayMessage = nukeActive ? "USED WEAPONS OF MASS DESTRUCTION" : state.statusMessage.c_str();
+    Color statusColor = nukeActive ? COL_BAD : (myTurn ? COL_GOOD : COL_WARN);
+    float statusW = std::max(260.0f, textW(displayMessage, 22) + 70.0f);
     Rectangle status{cx - statusW / 2, 22, statusW, 42};
     fillRounded(status, 21, Fade(statusColor, 0.14f));
     strokeRounded(status, 21, 1.5f, statusColor);
-    drawTC(state.statusMessage.c_str(), cx, status.y + 10, 22, statusColor);
+    drawTC(displayMessage, cx, status.y + 10, 22, statusColor);
 
     const int n = state.boardSize;
     const int cs = cellSize(n), gw = n * cs;
     const int gy = 160;
     int hgx, egx;
     renderBoards(state, gy, false, myTurn ? COL_ACCENT : COL_TEXT, hgx, egx);
+
+    // Nuke easter egg: oversized explosion overlay, drawn on top of the enemy board.
+    renderNukeExplosion(egx, gy, cs);
 
     if (state.lastAbilityType == (int)Protocol::AbilityType::Sonar && state.lastAbilityX != -1) {
         bool iShot = state.lastShooter == state.localPlayerIdx;
@@ -1668,7 +1700,7 @@ void GraphicalView::renderGame(const ClientState& state) {
                 m_abilityOrientation = m_abilityOrientation == Orientation::Horizontal ? Orientation::Vertical : Orientation::Horizontal;
             if (IsKeyPressed(KEY_ESCAPE)) m_abilityMode = AbilityMode::None;
         }
-        handleBoardClicks(egx, gy, n, state.enemyBoard);
+        handleBoardClicks(egx, gy, n, state.enemyBoard, state.isBotMatch);
         if (showAbilities) {
             int hx = (int)(mouse.x - egx) / cs, hy = (int)(mouse.y - gy) / cs;
             if (hx >= 0 && hx < n && hy >= 0 && hy < n) {
@@ -1815,4 +1847,93 @@ void GraphicalView::renderGameOver(const ClientState& state) {
         playClickMenu();
         if (m_owner) m_owner->resetToMenu();
     }
+}
+
+bool GraphicalView::renderNukeExplosion(int originX, int originY, int cs) {
+    if (m_nukeTriggerTime < 0.0f) return false;
+
+    const float elapsed = static_cast<float>(GetTime()) - m_nukeTriggerTime;
+    if (elapsed > NUKE_EXPLOSION_DURATION) {
+        m_nukeTriggerTime = -1.0f;
+        m_nukeClickX = m_nukeClickY = -1;
+        return false;
+    }
+
+    const float u = elapsed / NUKE_EXPLOSION_DURATION; // 0..1 progress
+    const Vector2 center{
+        originX + m_nukeClickX * cs + cs / 2.0f,
+        originY + m_nukeClickY * cs + cs / 2.0f
+    };
+
+    const Color NUKE_WHITE  {255, 252, 240, 255};
+    const Color NUKE_YELLOW {255, 212, 77,  255};
+    const Color NUKE_ORANGE {255, 134, 58,  255};
+    const Color NUKE_RED    {217, 56,  41,  255};
+    // const Color NUKE_CRIMSON{115, 24,  24,  255};
+
+    const float maxRadius = cs * 2.5f; // ~5x5 cells across at full size
+
+    auto hash01 = [](int i) {
+        float x = std::sin(static_cast<float>(i) * 12.9898f) * 43758.5453f;
+        return x - std::floor(x);
+    };
+
+    // Punchy ease-out growth, reached a bit before mid-animation.
+    const float growT = std::clamp(u / 0.28f, 0.0f, 1.0f);
+    const float grow = 1.0f - std::pow(1.0f - growT, 3.0f);
+    const float bodyRadius = maxRadius * grow;
+
+    // Everything fades out over the back half of the animation.
+    const float fadeT = std::clamp((u - 0.45f) / 0.55f, 0.0f, 1.0f);
+    const float fade = 1.0f - fadeT;
+
+    // white flash at start
+    if (u < 0.1f) {
+        float flashFade = 1.0f - (u / 0.1f);
+        DrawCircleV(center, maxRadius * 1.15f, Fade(NUKE_WHITE, flashFade * 0.85f));
+    }
+
+    // shockwave rings
+    for (int ring = 0; ring < 2; ++ring) {
+        float ringU = std::clamp(u - ring * 0.15f, 0.0f, 1.0f);
+        float ringR = maxRadius * (0.5f + 1.4f * ringU);
+        float ringFade = (1.0f - ringU) * fade;
+        if (ringFade > 0.02f)
+            DrawRing(center, ringR - 5.0f, ringR, 0, 360, 72, Fade(NUKE_RED, ringFade * 0.45f));
+    }
+
+    // layered cartoon fireball blob
+    const int blobLobes = 6;
+    for (int i = 0; i < blobLobes; ++i) {
+        float j = hash01(i + 100);
+        float angle = (360.0f / blobLobes) * static_cast<float>(i) + j * 20.0f;
+        float rad = angle * DEG2RAD;
+        float off = bodyRadius * 0.22f * (0.7f + j * 0.6f);
+        Vector2 p{center.x + std::cos(rad) * off, center.y + std::sin(rad) * off};
+        DrawCircleV(p, bodyRadius * (0.55f + j * 0.15f), Fade(NUKE_RED, fade));
+    }
+    DrawCircleV(center, bodyRadius * 0.78f, Fade(NUKE_ORANGE, fade));
+    DrawCircleV(center, bodyRadius * 0.5f,  Fade(NUKE_YELLOW, fade));
+    DrawCircleV(center, bodyRadius * 0.26f, Fade(NUKE_WHITE, fade));
+
+    // flying debris particles
+    const int particleCount = 12;
+    for (int i = 0; i < particleCount; ++i) {
+        float j = hash01(i + 200);
+        float angle = (360.0f / particleCount) * static_cast<float>(i) + (j - 0.5f) * 24.0f;
+        float rad = angle * DEG2RAD;
+        float speed = maxRadius * (0.9f + j * 0.8f);
+        float travel = std::min(u * 1.4f, 1.0f);
+        float dist = speed * travel;
+        float drop = 60.0f * travel * travel; // slight arc downward, cartoon gravity
+
+        Vector2 p{center.x + std::cos(rad) * dist, center.y + std::sin(rad) * dist + drop};
+        float pFade = fade * (1.0f - travel * 0.3f);
+        float pSize = (2.5f + j * 3.0f) * (1.0f - 0.4f * travel);
+        Color pCol = (i % 2 == 0) ? NUKE_YELLOW : NUKE_RED;
+        if (pFade > 0.02f && pSize > 0.3f)
+            DrawCircleV(p, pSize, Fade(pCol, pFade));
+    }
+
+    return true; // still active: caller should override the status message
 }
