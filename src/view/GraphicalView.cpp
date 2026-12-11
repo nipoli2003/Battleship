@@ -44,6 +44,11 @@ namespace {
         return g_fontLoaded ? size * 0.04f : size / 10.0f; 
     }
 
+    // ----- sequences -----------------------------------------------------
+
+    constexpr int KONAMI_SEQUENCE[] = { KEY_UP, KEY_UP, KEY_DOWN, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_LEFT, KEY_RIGHT };
+    constexpr int KONAMI_LENGTH = 8;
+
     // ---- in game text ---------------------------------------------------
     float textW(const char* t, float size) {
         return MeasureTextEx(uiFont(), t, size, spacingFor(size)).x;
@@ -987,8 +992,35 @@ bool GraphicalView::abilityAvailable(const ClientState& state, Protocol::Ability
     return false;
 }
 
+void GraphicalView::updateKonamiCode(const ClientState &state) {
+    if (state.scene != AppScene::InGame)
+        return;
+
+    for (int k : {KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT}) {
+        if (IsKeyPressed(k)) {
+            size_t pos = m_konamiProgress.size();
+            if (pos < KONAMI_LENGTH && k == KONAMI_SEQUENCE[pos]) {
+                m_konamiProgress.push_back(k);
+                AudioManager::instance().playSFX(SoundEffect::ButtonClick); // play hint for every correct turn
+                if (m_konamiProgress.size() == KONAMI_LENGTH) {
+                    m_rainbowTurnNumber = state.turnNumber; // lock to the current turn
+                    m_konamiProgress.clear();
+                }
+            } else {
+                // wrong key: restart, but allow this key to be the start of a new attempt
+                m_konamiProgress.clear();
+                if (k == KONAMI_SEQUENCE[0]) {
+                    m_konamiProgress.push_back(k);
+                    AudioManager::instance().playSFX(SoundEffect::ButtonClick);
+                }
+            }
+        }
+    }
+}
+
 void GraphicalView::render(const ClientState& state) {
     handleFullscreenToggle();
+    updateKonamiCode(state);
 
     // Reset UI placement state on scene entry.
     if (state.scene == AppScene::InGame && m_prevScene != AppScene::InGame) {
@@ -1470,7 +1502,7 @@ void GraphicalView::renderPlacement(const ClientState& state) {
     drawSettingsTriggerButton(40.0f, VIRTUAL_HEIGHT - 65.0f);
 }
 
-void GraphicalView::drawGrid(int startX, int startY, const std::vector<int>& cells, int n, bool hideShips, bool isEnemy) {
+void GraphicalView::drawGrid(int startX, int startY, const std::vector<int>& cells, int n, bool hideShips, bool isEnemy, bool rainbowActive) {
     const int cs = cellSize(n);
     const Vector2 mouse = getVirtualMousePosition();
     const float t = static_cast<float>(GetTime());
@@ -1523,8 +1555,15 @@ void GraphicalView::drawGrid(int startX, int startY, const std::vector<int>& cel
         
         if (!hideShips && isShip(v)) {
             Rectangle hull{cell.x + 3, cell.y + 3, cell.width - 6, cell.height - 6};
-            fillRounded(hull, 6, Color{104, 126, 148, 255});
-            fillRounded(Rectangle{hull.x + 3, hull.y + 3, hull.width - 6, 4}, 2, Fade(WHITE, 0.14f));
+            Color hullColor = Color{104, 126, 148, 255};
+            if (rainbowActive) {
+                constexpr float cycleSpeed = 0.4f;
+                float hue = std::fmod((x * 37 + y * 53) * 0.08f + static_cast<float>(GetTime()) * cycleSpeed, 1.0f) * 360.0f;
+                hullColor = ColorFromHSV(hue, 0.75f, 0.95f);
+            }
+            fillRounded(hull, 6, hullColor);
+            if (!rainbowActive)
+                fillRounded(Rectangle{hull.x + 3, hull.y + 3, hull.width - 6, 4}, 2, Fade(WHITE, 0.14f));
         }
         
         if (v == (int)CellState::Hit) {
@@ -1583,7 +1622,8 @@ void GraphicalView::renderBoards(const ClientState& state, int top, bool revealE
 
     drawTC("YOUR FLEET", homeX + gw / 2.0f, top - 70, 22, COL_TEXT);
     drawTC(revealEnemy ? "ENEMY FLEET" : "ENEMY WATERS", enemyX + gw / 2.0f, top - 70, 22, enemyTitleColor);
-    drawGrid(homeX, top, state.yourBoard, n, false, false);
+    const bool rainbow = (m_rainbowTurnNumber == state.turnNumber);
+    drawGrid(homeX, top, state.yourBoard, n, false, false, rainbow);
     drawGrid(enemyX, top, state.enemyBoard, n, !revealEnemy, !revealEnemy);
 }
 

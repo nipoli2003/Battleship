@@ -69,6 +69,7 @@ void AppController::applyLocalSnapshot(const Protocol::StateUpdate &snap) {
 
     // Update the state properly
     m_state.serverState = snap.state;
+    m_state.turnNumber = snap.turnNumber;
     m_state.statusMessage = snap.statusMessage;
     
     m_state.boardSize = snap.boardSize;

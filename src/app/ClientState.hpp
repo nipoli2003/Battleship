@@ -34,6 +34,8 @@ struct ClientState {
     // --- Game (server-authoritative) ---
     // yourBoard / enemyBoard are raw CellState values from StateUpdate.
     Protocol::UserState serverState = Protocol::UserState::None; ///< Current match phase.
+
+    int turnNumber{-1};                                          ///<Turn number of the match
     std::string statusMessage;                                   ///< Human-readable status text displayed to the user.
     int boardSize = Board::DEFAULT_SIZE;                         ///< Width/height of both boards in the current match.
     std::vector<int> islandMask;                                 ///< Islands' position mask

@@ -206,8 +206,9 @@ class GraphicalView : public IView {
      * @param n Width/height of the board.
      * @param hideShips Whether enemy ship positions should remain hidden.
      * @param isEnemy Whether this board belongs to the opponent.
+     * @param rainbowActive Is the konami code active for this turn?
      */
-    void drawGrid(int startX, int startY, const std::vector<int>& cells, int n, bool hideShips, bool isEnemy);
+    void drawGrid(int startX, int startY, const std::vector<int>& cells, int n, bool hideShips, bool isEnemy, bool rainbowActive = false);
 
     /**
      * @brief Draws a board instance using the model representation.
@@ -246,6 +247,16 @@ class GraphicalView : public IView {
     bool abilityAvailable(const ClientState& state, Protocol::AbilityType t) const;
 
     AppController* m_owner{nullptr};                                             ///< Owning app controller.
+
+    // --- Konami code easter egg (main thread only) ---
+    std::vector<int> m_konamiProgress; ///< Keys matched so far against the Konami sequence.
+    int m_rainbowTurnNumber{-1};       ///< turnNumber for which the rainbow effect is active, -1 = inactive.
+
+    /**
+    * @brief Feeds the current frame's key presses into the Konami-code detector.
+    * @param state Current client state -> needed to check the view
+    */
+    void updateKonamiCode(const ClientState& state);
 
     // --- Settings (main thread only) ---
     bool m_showSettingsModal{false};                                             ///< Whether the settings modal is visible.
