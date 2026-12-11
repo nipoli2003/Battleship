@@ -95,6 +95,10 @@ void AppController::goToMenu() {
 }
 
 void AppController::openLobbySetup() {
+    if (!m_net)
+        m_net = std::make_unique<NetworkClient>();
+    if (m_net)
+        m_state.localIPAddress = m_net->getIP();
     m_state.scene = AppScene::OnlineLobbyWait;
     m_state.lobbySubState = LobbySubState::Setup;
     m_state.lobbyError.clear();

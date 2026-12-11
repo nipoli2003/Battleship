@@ -1159,7 +1159,7 @@ void GraphicalView::renderMainMenu(const ClientState& /*state*/) {
     if (m_showRulesModal) renderRulesModal();
 }
 
-void GraphicalView::renderLobbySetup(const ClientState& /*state*/) {
+void GraphicalView::renderLobbySetup(const ClientState& state) {
     const float cx = VIRTUAL_WIDTH / 2.0f;
     const char* heading = m_isCreating ? "CREATE LOBBY" : "JOIN LOBBY";
     drawTitleText(heading, cx, 62, 40, 6.0f, COL_TEXT);
@@ -1217,6 +1217,8 @@ void GraphicalView::renderLobbySetup(const ClientState& /*state*/) {
     }
 
     drawSettingsTriggerButton(40.0f, VIRTUAL_HEIGHT - 65.0f);
+    const std::string currentIP = "IP: " + state.localIPAddress;
+    drawTC(currentIP.c_str(), VIRTUAL_WIDTH / 2.0f, VIRTUAL_HEIGHT - 60.0f, 18, COL_TEXT_DIM);
 }
 
 void GraphicalView::renderLobbyWait(const ClientState& state) {
