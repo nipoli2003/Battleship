@@ -459,7 +459,7 @@ namespace {
                 return std::fmod(t * speed + offset, loopW) - 350.0f;
             };
 
-                        // --- AIRCRAFT PACK ---
+            // --- AIRCRAFT PACK ---
             // 25% faster than the ships
             const float planeSpeed = speed * 1.50f; 
             auto wrapPlaneX = [&](float offset) {
@@ -467,7 +467,7 @@ namespace {
             };
 
             float bobPlane = std::sin(t * 2.5f) * 2.0f; // Faster, gentler bobbing
-            
+
             // ---------------------------------------------------------------------
             // Diamond-formation of 4 aircraft high in the sky
             // We pass the relative offsets directly into wrapPlaneX so they wrap individually
@@ -514,6 +514,23 @@ namespace {
                 if (x > 0) DrawLineEx(prev, cur, 2.0f, Fade(COL_ACCENT, 0.06f + 0.03f * l));
                 prev = cur;
             }
+        }
+
+        constexpr float DUCK_START_DELAY = 12.0f;  // seconds before the duck can appear at all
+        constexpr float DUCK_CYCLE_LENGTH = 64.0f; // full appear/disappear cycle length, in seconds
+        constexpr float DUCK_VISIBLE_FOR = 8.0f;   // how much of each cycle the duck is visible
+        constexpr float DUCK_CYCLE_OFFSET = 7.0f;  // shifts where in the cycle t=0 lands
+        constexpr float DUCK_SPEED = 28.0f;        // pixels per second
+
+        // rare rubber duck above the sea (8/64 = 12% of time)
+        if (t > DUCK_START_DELAY && std::fmod(t + DUCK_CYCLE_OFFSET, DUCK_CYCLE_LENGTH) < DUCK_VISIBLE_FOR) {
+            const float bobDuck = std::sin(t * 2.0f) * 2.0f;
+            const float duckX = std::fmod((t - DUCK_START_DELAY) * DUCK_SPEED, static_cast<float>(W) + 80.0f) - 40.0f;
+            const float duckY = seaY + 18.0f + bobDuck;
+            DrawCircleV(Vector2{duckX, duckY}, 8.0f, Color{246, 205, 54, 255});
+            DrawCircleV(Vector2{duckX + 7.0f, duckY - 5.0f}, 5.5f, Color{255, 220, 67, 255});
+            tri(Vector2{duckX + 12.0f, duckY - 7.0f}, Vector2{duckX + 18.0f, duckY - 4.0f}, Vector2{duckX + 12.0f, duckY - 1.0f}, Color{235, 128, 35, 255});
+            DrawCircleV(Vector2{duckX + 8.5f, duckY - 6.5f}, 1.2f, Color{20, 25, 30, 255});
         }
     }
 
