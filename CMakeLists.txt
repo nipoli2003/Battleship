@@ -7,6 +7,17 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+option(ENABLE_COVERAGE "Build with code coverage analysis" OFF)
+
+if(ENABLE_COVERAGE)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        add_compile_options(--coverage -O0)
+        add_link_options(--coverage)
+    else()
+        message(FATAL_ERROR "Coverage is supported only with GCC or Clang")
+    endif()
+endif()
+
 # ---------------------------------------------------------
 # Dependencies
 # ---------------------------------------------------------

@@ -49,7 +49,7 @@ TEST(ServerTest, SecondCreateLobbyOnSameConnectionRejected) {
     EXPECT_TRUE(std::holds_alternative<Protocol::ServerError>(*ev));
 }
 
-TEST(Server, TestJoinInvalidLobbyFails) {
+TEST(ServerTest, TestJoinInvalidLobbyFails) {
     ServerThread st(PORT);
 
     NetworkClient alice;
@@ -64,7 +64,7 @@ TEST(Server, TestJoinInvalidLobbyFails) {
     std::cout << error.error << std::endl;
 }
 
-TEST(Server, TestJoinEmptyLobby) {
+TEST(ServerTest, TestJoinEmptyLobby) {
     ServerThread st(PORT);
 
     NetworkClient alice;
@@ -92,7 +92,7 @@ TEST(Server, TestJoinEmptyLobby) {
     std::cout << error.error << std::endl;
 }
 
-TEST(Server, JoinOwnLobbyRejected) {
+TEST(ServerTest, JoinOwnLobbyRejected) {
     ServerThread st(PORT);
 
     NetworkClient alice;
@@ -120,7 +120,7 @@ TEST(Server, JoinOwnLobbyRejected) {
     EXPECT_TRUE(std::holds_alternative<Protocol::LobbyJoined>(*ev));
 }
 
-TEST(Server, TestCreateAndJoinLobby) {
+TEST(ServerTest, TestCreateAndJoinLobby) {
     ServerThread st(PORT);
 
     NetworkClient alice;
@@ -149,7 +149,7 @@ TEST(Server, TestCreateAndJoinLobby) {
     EXPECT_TRUE(std::holds_alternative<Protocol::StateUpdate>(*event));
 }
 
-TEST(Server, CreatorDisconnectSendsGameOverToSurvivor) {
+TEST(ServerTest, CreatorDisconnectSendsGameOverToSurvivor) {
     ServerThread st(PORT);
 
     NetworkClient alice, bob;
@@ -178,7 +178,7 @@ TEST(Server, CreatorDisconnectSendsGameOverToSurvivor) {
     EXPECT_EQ(std::get<Protocol::GameOver>(*ev).result, Protocol::UserState::Victory);
 }
 
-TEST(Server, TwoJoinersRaceOnlyOneWins) {
+TEST(ServerTest, TwoJoinersRaceOnlyOneWins) {
     ServerThread st(PORT);
 
     NetworkClient alice, bob, charlie;
@@ -206,7 +206,7 @@ TEST(Server, TwoJoinersRaceOnlyOneWins) {
     EXPECT_EQ(errored, 1);
 }
 
-TEST(Server, TwoConcurrentSessionsIsolated) {
+TEST(ServerTest, TwoConcurrentSessionsIsolated) {
     ServerThread st(PORT);
 
     NetworkClient a1, b1, a2, b2;
@@ -237,7 +237,7 @@ TEST(Server, TwoConcurrentSessionsIsolated) {
     ASSERT_TRUE(a2Ev.has_value() && std::holds_alternative<Protocol::LobbyJoined>(*a2Ev));
 }
 
-TEST(Server, LobbyExpiresAfterTtl) {
+TEST(ServerTest, LobbyExpiresAfterTtl) {
     ServerThread st(PORT,1); // 1s timeout
 
     NetworkClient alice;

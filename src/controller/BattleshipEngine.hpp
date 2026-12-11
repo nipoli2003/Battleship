@@ -24,7 +24,7 @@ class BattleshipEngine {
      * @brief Creates a fresh engine with default match state.
      * @param boardSize Width/height of both players' boards.
      */
-    explicit BattleshipEngine(int boardSize = Board::DEFAULT_SIZE, bool useIslands = true);
+    explicit BattleshipEngine(int boardSize = Board::DEFAULT_SIZE, bool useIslands = false);
 
     /// @brief Board width/height used in this match
     [[nodiscard]] int boardSize() const noexcept { return m_boards[0].size(); }

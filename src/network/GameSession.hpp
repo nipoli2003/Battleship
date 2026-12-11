@@ -9,6 +9,7 @@
 #include "controller/BattleshipEngine.hpp"
 #include "model/Protocol.hpp"
 #include "model/Ship.hpp"
+#include "model/Board.hpp"
 
 /**
  * @brief Server-side game state for one match session.
@@ -22,7 +23,7 @@ class GameSession {
      * @brief Creates an empty game session.
      * @param boardSize Board size which is passed to the engine.
      */
-    explicit GameSession(int boardSize, bool useIslands = true) : m_engine(boardSize, useIslands) {}
+    explicit GameSession(int boardSize = Board::DEFAULT_SIZE, bool useIslands = true) : m_engine(boardSize, useIslands) {}
 
     /**
      * @brief Submits a player’s fleet placement for the current match.

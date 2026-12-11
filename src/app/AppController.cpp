@@ -99,6 +99,10 @@ void AppController::goToMenu() {
 }
 
 void AppController::openLobbySetup() {
+    if (!m_net)
+        m_net = std::make_unique<NetworkClient>();
+    if (m_net)
+        m_state.localIPAddress = m_net->getIP();
     m_state.scene = AppScene::OnlineLobbyWait;
     m_state.lobbySubState = LobbySubState::Setup;
     m_state.lobbyError.clear();
@@ -315,7 +319,7 @@ void AppController::startLocalBotMatch(BotDifficulty difficulty, int boardSize) 
         m_net.reset();
     }
     m_mode = Mode::Local;
-    m_localMatch = std::make_unique<LocalMatch>(0, difficulty, boardSize);
+    m_localMatch = std::make_unique<LocalMatch>(0, difficulty, Ms{1000}, boardSize);
     m_localMatch->start();
 
     const int music = m_state.musicVolume;

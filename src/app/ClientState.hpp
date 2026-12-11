@@ -27,8 +27,9 @@ struct ClientState {
 
     // --- Lobby ---
     LobbySubState lobbySubState = LobbySubState::Setup; ///< Current lobby UI panel.
-    std::string lobbyCode;                                       ///< Lobby code currently in use or generated.
-    std::string lobbyError;                                      ///< Last lobby-related error reported by the server.
+    std::string lobbyCode;                              ///< Lobby code currently in use or generated.
+    std::string lobbyError;                             ///< Last lobby-related error reported by the server.
+    std::string localIPAddress;                         ///< Cached host IPv4 address shown in the lobby UI; only gets updated when a lobby view is shown
 
     // --- Game (server-authoritative) ---
     // yourBoard / enemyBoard are raw CellState values from StateUpdate.

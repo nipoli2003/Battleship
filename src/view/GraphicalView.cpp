@@ -425,11 +425,11 @@ namespace {
      * @param ship Boolean to choose if the game needs to render the ships on the background 
      * @param title Boolean to choose if we are NOT IN the main title screen (true -> in Main Title, false -> else)
      */
-    void drawOcean(float t, int W, int H, bool ship, bool calm) {
+    void drawOcean(float t, int W, int H, bool ship, bool calm, float radarCenterY) {
         DrawRectangleGradientV(0, 0, W, H, COL_BG_TOP, COL_BG_BOT);
 
         // Aligned directly with the decorative diamond under the title (y = 279)
-        const Vector2 radarCenter{W * 0.5f, 279.0f};
+        const Vector2 radarCenter{W * 0.5f, radarCenterY};
 
         // soft glow aligned with radar center
         for (int i = 0; i < 6; ++i)
@@ -695,8 +695,6 @@ void GraphicalView::drawSettingsTriggerButton(float x, float y) {
 void GraphicalView::renderSettingsModal(const ClientState& state) {
     Vector2 mouse = getVirtualMousePosition();
 
-    DrawRectangle(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT, Color{2, 6, 12, 200});
-
     float modalW = 460.0f, modalH = 340.0f;
     float modalX = (VIRTUAL_WIDTH - modalW) / 2.0f;
     float modalY = (VIRTUAL_HEIGHT - modalH) / 2.0f;
@@ -730,8 +728,6 @@ void GraphicalView::renderSettingsModal(const ClientState& state) {
 void GraphicalView::renderExitConfirmModal() {
     Vector2 mouse = getVirtualMousePosition();
 
-    DrawRectangle(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT, Color{2, 6, 12, 200});
-
     float modalW = 480.0f, modalH = 210.0f;
     float modalX = (VIRTUAL_WIDTH - modalW) / 2.0f;
     float modalY = (VIRTUAL_HEIGHT - modalH) / 2.0f;
@@ -762,8 +758,6 @@ void GraphicalView::renderExitConfirmModal() {
 }
 
 void GraphicalView::renderRulesModal() {
-    DrawRectangle(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT, Color{2, 6, 12, 200});
-
     Rectangle r{150, 60, 900, 580};
     drawPanel(r, 16, Color{15, 28, 43, 255}, COL_ACCENT);
 
@@ -998,8 +992,7 @@ void GraphicalView::render(const ClientState& state) {
     cam.zoom = static_cast<float>(SUPERSAMPLE);
     BeginMode2D(cam);
 
-    ClearBackground(COL_BG_BOT);
-    drawOcean(static_cast<float>(GetTime()), VIRTUAL_WIDTH, VIRTUAL_HEIGHT, true, state.scene == AppScene::InGame);
+    ClearBackground(BLANK); // transparent: the real ocean is drawn once, at window scale, below
 
     switch (state.scene) {
         case AppScene::TitleScreen:
@@ -1031,6 +1024,17 @@ void GraphicalView::render(const ClientState& state) {
 
     BeginDrawing();
     ClearBackground(BLACK);
+
+    // draw ocean for full window
+    float scaleForRadar = std::min(static_cast<float>(GetScreenWidth()) / VIRTUAL_WIDTH, static_cast<float>(GetScreenHeight()) / VIRTUAL_HEIGHT);
+    float oyForRadar = (GetScreenHeight() - VIRTUAL_HEIGHT * scaleForRadar) * 0.5f;
+    float radarScreenY = oyForRadar + 279.0f * scaleForRadar;
+    drawOcean(static_cast<float>(GetTime()), GetScreenWidth(), GetScreenHeight(), true, state.scene == AppScene::InGame, radarScreenY);
+
+    // dim whole window (not just virtual) if any modal is open
+    if (m_showSettingsModal || m_showExitConfirm || m_showDifficultyModal || m_showRulesModal) {
+        DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), Color{2, 6, 12, 200});
+    }
 
     float scale = std::min(static_cast<float>(GetScreenWidth()) / VIRTUAL_WIDTH,
                            static_cast<float>(GetScreenHeight()) / VIRTUAL_HEIGHT);
@@ -1156,7 +1160,7 @@ void GraphicalView::renderMainMenu(const ClientState& /*state*/) {
     if (m_showRulesModal) renderRulesModal();
 }
 
-void GraphicalView::renderLobbySetup(const ClientState& /*state*/) {
+void GraphicalView::renderLobbySetup(const ClientState& state) {
     const float cx = VIRTUAL_WIDTH / 2.0f;
     const char* heading = m_isCreating ? "CREATE LOBBY" : "JOIN LOBBY";
     drawTitleText(heading, cx, 62, 40, 6.0f, COL_TEXT);
@@ -1228,6 +1232,8 @@ void GraphicalView::renderLobbySetup(const ClientState& /*state*/) {
     }
 
     drawSettingsTriggerButton(40.0f, VIRTUAL_HEIGHT - 65.0f);
+    const std::string currentIP = "IP: " + state.localIPAddress;
+    drawTC(currentIP.c_str(), VIRTUAL_WIDTH / 2.0f, VIRTUAL_HEIGHT - 60.0f, 18, COL_TEXT_DIM);
 }
 
 void GraphicalView::renderLobbyWait(const ClientState& state) {
@@ -1551,6 +1557,19 @@ void GraphicalView::handleBoardClicks(int ex, int ey, int n, const std::vector<i
     }
 }
 
+void GraphicalView::renderBoards(const ClientState& state, int top, bool revealEnemy,
+                                 Color enemyTitleColor, int& homeX, int& enemyX) {
+    const int n = state.boardSize;
+    const int gw = n * cellSize(n);
+    homeX = VIRTUAL_WIDTH / 2 - gw - 50;
+    enemyX = VIRTUAL_WIDTH / 2 + 50;
+
+    drawTC("YOUR FLEET", homeX + gw / 2.0f, top - 70, 22, COL_TEXT);
+    drawTC(revealEnemy ? "ENEMY FLEET" : "ENEMY WATERS", enemyX + gw / 2.0f, top - 70, 22, enemyTitleColor);
+    drawGrid(homeX, top, state.yourBoard, n, false, false);
+    drawGrid(enemyX, top, state.enemyBoard, n, !revealEnemy, !revealEnemy);
+}
+
 void GraphicalView::renderGame(const ClientState& state) {
     const bool showAbilities = !state.isBotMatch;
     const bool inputOK = !m_showSettingsModal && !m_showExitConfirm;
@@ -1566,11 +1585,9 @@ void GraphicalView::renderGame(const ClientState& state) {
 
     const int n = state.boardSize;
     const int cs = cellSize(n), gw = n * cs;
-    const int hgx = VIRTUAL_WIDTH / 2 - gw - 50, egx = VIRTUAL_WIDTH / 2 + 50, gy = 160;
-    drawTC("YOUR FLEET", hgx + gw / 2.0f, gy - 70, 22, COL_TEXT);
-    drawTC("ENEMY WATERS", egx + gw / 2.0f, gy - 70, 22, myTurn ? COL_ACCENT : COL_TEXT);
-    drawGrid(hgx, gy, state.yourBoard, n, false, false);
-    drawGrid(egx, gy, state.enemyBoard, n, true, true);
+    const int gy = 160;
+    int hgx, egx;
+    renderBoards(state, gy, false, myTurn ? COL_ACCENT : COL_TEXT, hgx, egx);
 
     if (state.lastAbilityType == (int)Protocol::AbilityType::Sonar && state.lastAbilityX != -1) {
         bool iShot = state.lastShooter == state.localPlayerIdx;
@@ -1726,21 +1743,15 @@ void GraphicalView::renderGameOver(const ClientState& state) {
     const Color tone = won ? COL_GOOD : COL_BAD;
     const float cx = VIRTUAL_WIDTH / 2.0f;
 
-    // tinted glow behind the panel
-    for (int i = 0; i < 8; ++i)
-        DrawCircleV(Vector2{cx, VIRTUAL_HEIGHT / 2.0f}, 420.0f - i * 45.0f, Fade(tone, 0.015f));
+    drawTitleText(headline, cx, 24, 52, 8.0f, tone);
+    drawTC("Final fleet positions", cx, 84, 20, COL_TEXT_DIM);
 
-    Rectangle p{cx - 280, 140, 560, 360};
-    drawPanel(p, 20, COL_PANEL, tone);
-    fillRounded(Rectangle{cx - 60, p.y + 22, 120, 5}, 2.5f, tone);
+    const int top = 160;
+    int left, right;
+    renderBoards(state, top, true, COL_TEXT, left, right);
 
-    drawTitleText(headline, cx, p.y + 60, 84, 12.0f, tone);
-
-    const char* msg = state.statusMessage.c_str();
-    float fs = textW(msg, 22) > p.width - 60 ? 17.0f : 22.0f;
-    drawTC(msg, cx, p.y + 180, fs, COL_TEXT);
-
-    Rectangle btnMenu{cx - 110.f, p.y + p.height - 90.f, 220.f, 50.f};
+    const int gw = state.boardSize * cellSize(state.boardSize);
+    Rectangle btnMenu{cx - 110.f, top + gw + 48.f, 220.f, 50.f};
     bool hovMenu = CheckCollisionPointRec(getVirtualMousePosition(), btnMenu);
     drawButton(btnMenu, "Back to Menu", hovMenu, ButtonStyle::Primary);
     if (hovMenu && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
