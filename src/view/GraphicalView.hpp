@@ -60,6 +60,12 @@ class GraphicalView : public IView {
      */
     void close() override;
 
+    /**
+     * @brief Flag fleet placement for the UI
+     * 
+     */
+    void resetPlacementUIFlag() { m_placementSent = false; }
+
   private:
     /**
      * @brief Toggles fullscreen mode.
@@ -222,8 +228,9 @@ class GraphicalView : public IView {
     /**
      * @brief Resets the state used for placing ships.
      * @param boardSize width/height of the board.
+     * @param islandMask Island position mask
      */
-    void resetPlacementState(int boardSize);
+    void resetPlacementState(int boardSize, const std::vector<int>& islandMask);
 
     /**
      * @brief Randomizes the local player's fleet for placement.
@@ -238,20 +245,21 @@ class GraphicalView : public IView {
     // Helper to check if an ability is available based on server updates
     bool abilityAvailable(const ClientState& state, Protocol::AbilityType t) const;
 
-    AppController* m_owner{nullptr}; ///< Owning app controller.
+    AppController* m_owner{nullptr};                                             ///< Owning app controller.
 
     // --- Settings (main thread only) ---
-    bool m_showSettingsModal{false}; ///< Whether the settings modal is visible.
-    bool m_draggingMusic{false}; ///< Whether the music slider is actively dragged.
-    bool m_draggingSFX{false}; ///< Whether the SFX slider is actively dragged.
+    bool m_showSettingsModal{false};                                             ///< Whether the settings modal is visible.
+    bool m_draggingMusic{false};                                                 ///< Whether the music slider is actively dragged.
+    bool m_draggingSFX{false};                                                   ///< Whether the SFX slider is actively dragged.
     bool m_showAbilityLogs{true};
 
     // --- Exit confirmation (main thread only) ---
-    bool m_showExitConfirm{false}; ///< Whether the exit confirmation box is visible.
+    bool m_showExitConfirm{false};                                               ///< Whether the exit confirmation box is visible.
 
     // --- Bot difficulty selection (main thread only) ---
     bool m_showDifficultyModal{false};
-    int m_selectedBoardSize{Board::DEFAULT_SIZE}; ///<Board size chosen in the bot match
+    int m_selectedBoardSize{Board::DEFAULT_SIZE};                                ///<Board size chosen in the bot match
+    bool m_selectedUseIslands{true};                                             ///< Boolean to select Islands generation
     bool m_difficultyModalJustOpened{false}; // ignore the click that opened the modal
 
     // --- Rules modal (main thread only) ---
@@ -261,27 +269,27 @@ class GraphicalView : public IView {
   
 
     // --- Lobby input (main thread only) ---
-    bool m_isCreating{true}; ///< Whether the user is creating a lobby.
-    std::string m_ipInput{"127.0.0.1"}; ///< Default IP address entry.
-    std::string m_codeInput; ///< Lobby code entry field.
-    int m_activeInputField{0}; ///< Currently focused input field index.
+    bool m_isCreating{true};                                                     ///< Whether the user is creating a lobby.
+    std::string m_ipInput{"127.0.0.1"};                                          ///< Default IP address entry.
+    std::string m_codeInput;                                                     ///< Lobby code entry field.
+    int m_activeInputField{0};                                                   ///< Currently focused input field index.
 
     // --- temporary state while placing ---
-    Board m_localBoard; ///< Local placement preview board.
-    std::vector<Protocol::ShipPlacement> m_pendingPlacements; ///< Pending placement list.
-    Orientation m_placementOrientation{Orientation::Horizontal}; ///< Current ship orientation.
-    bool m_placementSent{false}; ///< Whether the current placement has already been sent.
+    Board m_localBoard;                                                          ///< Local placement preview board.
+    std::vector<Protocol::ShipPlacement> m_pendingPlacements;                    ///< Pending placement list.
+    Orientation m_placementOrientation{Orientation::Horizontal};                 ///< Current ship orientation.
+    bool m_placementSent{false};                                                 ///< Whether the current placement has already been sent.
 
     // --- reset placement state when entering InGame ---
-    AppScene m_prevScene{AppScene::TitleScreen}; ///< Previous app scene before entering game view.
+    AppScene m_prevScene{AppScene::TitleScreen};                                 ///< Previous app scene before entering game view.
 
-    static constexpr int VIRTUAL_WIDTH = 1200; ///< Base virtual width for UI scaling.
-    static constexpr int VIRTUAL_HEIGHT = 700; ///< Base virtual height for UI scaling.
-    static constexpr int BOARD_PIXELS = 350; ///< Grid width/height in pixels
-    static constexpr int SUPERSAMPLE = 2; ///< Render-target oversampling factor (anti-aliasing).
+    static constexpr int VIRTUAL_WIDTH = 1200;                                   ///< Base virtual width for UI scaling.
+    static constexpr int VIRTUAL_HEIGHT = 700;                                   ///< Base virtual height for UI scaling.
+    static constexpr int BOARD_PIXELS = 350;                                     ///< Grid width/height in pixels
+    static constexpr int SUPERSAMPLE = 2;                                        ///< Render-target oversampling factor (anti-aliasing).
     [[nodiscard]] static int cellSize(int n) { return BOARD_PIXELS / n; }
-    RenderTexture2D m_target{}; ///< Render target used for resolution scaling.
+    RenderTexture2D m_target{};                                                  ///< Render target used for resolution scaling.
 
-    int m_windowedWidth{VIRTUAL_WIDTH}; ///< Current window width in windowed mode.
-    int m_windowedHeight{VIRTUAL_HEIGHT}; ///< Current window height in windowed mode.
+    int m_windowedWidth{VIRTUAL_WIDTH};                                          ///< Current window width in windowed mode.
+    int m_windowedHeight{VIRTUAL_HEIGHT};                                        ///< Current window height in windowed mode.
 };

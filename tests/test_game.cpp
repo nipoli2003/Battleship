@@ -42,7 +42,7 @@ std::optional<std::pair<Protocol::StateUpdate, Protocol::StateUpdate>>
 startSession(NetworkClient &alice, NetworkClient &bob,
              const std::vector<Protocol::ShipPlacement> &alicePlacement,
              const std::vector<Protocol::ShipPlacement> &bobPlacement) {
-    alice.createLobby(Board::DEFAULT_SIZE);
+    alice.createLobby(Board::DEFAULT_SIZE, false);
     auto event = waitForEvent(alice);
     if (!event || !std::holds_alternative<Protocol::LobbyCode>(*event))
         return std::nullopt;
@@ -90,7 +90,7 @@ TEST(GameTest, TestGameStart) {
     bob.connect("127.0.0.1", PORT);
 
     // create lobby
-    alice.createLobby(10);
+    alice.createLobby(10, false);
     auto event = waitForEvent(alice);
 
     ASSERT_TRUE(event.has_value());
@@ -198,6 +198,34 @@ TEST(GameTest, TestGameStart) {
               aliceWon ? Protocol::UserState::Defeat : Protocol::UserState::Victory);
 }
 
+TEST(GameTest, DisconnectSendsUnmaskedEnemyBoardBeforeGameOver) {
+    ServerThread st(PORT);
+    NetworkClient alice;
+    NetworkClient bob;
+    ASSERT_TRUE(alice.connect("127.0.0.1", PORT));
+    ASSERT_TRUE(bob.connect("127.0.0.1", PORT));
+
+    auto combat = startSession(alice, bob, fixedPlacement(), fixedPlacement());
+    ASSERT_TRUE(combat.has_value());
+
+    // Bob's enemy board is Alice's board. It is masked during combat.
+    EXPECT_EQ(combat->second.enemyBoard[0], static_cast<int>(CellState::Empty));
+
+    alice.disconnect();
+
+    auto finalState = waitForEvent(bob);
+    ASSERT_TRUE(finalState.has_value());
+    ASSERT_TRUE(std::holds_alternative<Protocol::StateUpdate>(*finalState));
+    const auto &snapshot = std::get<Protocol::StateUpdate>(*finalState);
+    EXPECT_EQ(snapshot.enemyBoard[0], static_cast<int>(CellState::Carrier));
+
+    auto gameOver = waitForEvent(bob);
+    ASSERT_TRUE(gameOver.has_value());
+    ASSERT_TRUE(std::holds_alternative<Protocol::GameOver>(*gameOver));
+    EXPECT_EQ(std::get<Protocol::GameOver>(*gameOver).result,
+              Protocol::UserState::Victory);
+}
+
 TEST(GameTest, CompletesLocalMatch) {
     LocalMatch match(0, BotDifficulty::Easy, Ms{0});
     match.start();
@@ -247,7 +275,7 @@ TEST(GameTest, CreatesAndJoinsLobby) {
     NetworkClient alice, bob;
     ASSERT_TRUE(alice.connect("127.0.0.1", PORT));
     ASSERT_TRUE(bob.connect("127.0.0.1", PORT));
-    alice.createLobby(Board::DEFAULT_SIZE);
+    alice.createLobby(Board::DEFAULT_SIZE, false);
     auto created = waitForEvent(alice);
     ASSERT_TRUE(created.has_value());
     ASSERT_TRUE(std::holds_alternative<Protocol::LobbyCode>(*created));
@@ -265,7 +293,7 @@ TEST(GameTest, PlacesShipsAndStartsPlaying) {
     NetworkClient alice, bob;
     ASSERT_TRUE(alice.connect("127.0.0.1", PORT));
     ASSERT_TRUE(bob.connect("127.0.0.1", PORT));
-    alice.createLobby(Board::DEFAULT_SIZE);
+    alice.createLobby(Board::DEFAULT_SIZE, false);
     auto created = waitForEvent(alice);
     ASSERT_TRUE(created.has_value());
     bob.joinLobby(std::get<Protocol::LobbyCode>(*created).code);
@@ -293,7 +321,7 @@ TEST(GameTest, UsesSpecialAbilityDuringGame) {
     NetworkClient alice, bob;
     ASSERT_TRUE(alice.connect("127.0.0.1", PORT));
     ASSERT_TRUE(bob.connect("127.0.0.1", PORT));
-    alice.createLobby(Board::DEFAULT_SIZE);
+    alice.createLobby(Board::DEFAULT_SIZE, false);
     auto created = waitForEvent(alice);
     ASSERT_TRUE(created.has_value());
     bob.joinLobby(std::get<Protocol::LobbyCode>(*created).code);
@@ -325,7 +353,7 @@ TEST(GameTest, CompletesRandomNetworkGame) {
     NetworkClient alice, bob;
     ASSERT_TRUE(alice.connect("127.0.0.1", PORT));
     ASSERT_TRUE(bob.connect("127.0.0.1", PORT));
-    alice.createLobby(Board::DEFAULT_SIZE);
+    alice.createLobby(Board::DEFAULT_SIZE, false);
     auto created = waitForEvent(alice);
     ASSERT_TRUE(created.has_value());
     bob.joinLobby(std::get<Protocol::LobbyCode>(*created).code);

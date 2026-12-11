@@ -12,6 +12,22 @@ void Board::reset() {
     m_grid.assign(m_size, std::vector<CellState>(m_size, CellState::Empty));
     m_shipGrid.assign(m_size, std::vector<std::shared_ptr<Ship>>(m_size, nullptr));
     m_placedShips.clear();
+    
+    // Re-apply islands if we have a mask
+    if (!m_islandMask.empty()) {
+        for (int y = 0; y < m_size; ++y) {
+            for (int x = 0; x < m_size; ++x) {
+                if (m_islandMask[y * m_size + x]) {
+                    m_grid[y][x] = CellState::Island;
+                }
+            }
+        }
+    }
+}
+
+void Board::applyIslands(const std::vector<int>& mask) {
+    m_islandMask = mask;
+    reset(); // Rebuild the grid with the new mask
 }
 
 bool Board::inBounds(int x, int y) const noexcept {
@@ -85,14 +101,15 @@ bool Board::placeShip(std::shared_ptr<Ship> ship, Coordinate start) {
 }
 
 AttackResult Board::receiveAttack(Coordinate target) {
-    if (!inBounds(target.x, target.y)) {
-        return AttackResult::Invalid;
-    }
+    if (!inBounds(target.x, target.y)) return AttackResult::Invalid;
 
     CellState& current = m_grid[target.y][target.x];
 
-    if (current == CellState::Hit || current == CellState::Miss) {
-        return AttackResult::Invalid; // Already attacked
+    if (current == CellState::Hit || current == CellState::Miss) return AttackResult::Invalid; // Already attacked
+
+    if (current == CellState::Island) {
+        current = CellState::Miss; // Destroy the island
+        return AttackResult::Miss;  // Treat as a miss (passes turn)
     }
 
     if (current == CellState::Empty) {

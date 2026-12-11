@@ -150,22 +150,22 @@ void GameServer::handle_request(ClientPtr c, const std::string &line) {
         return;
     }
 
-    if (type == Protocol::CREATE_LOBBY) {
+        if (type == Protocol::CREATE_LOBBY) {
         auto msg = Protocol::from_json<Protocol::CreateLobby>(line);
-        if (msg.boardSize < Board::MIN_SIZE || msg.boardSize > Board::MAX_SIZE)
-            send_line(c, Protocol::to_json(Protocol::LobbyError{
-                         .error = "Board size must be between 8 and 12"}));
-        handle_create(c, msg.boardSize);
+        if (msg.boardSize < Board::MIN_SIZE || msg.boardSize > Board::MAX_SIZE) {
+            send_line(c, Protocol::to_json(Protocol::LobbyError{ .error = "Board size must be between 8 and 12" }));
+            return;
+        }
+        handle_create(c, msg.boardSize, msg.useIslands);
     } else if (type == Protocol::JOIN_LOBBY) {
         auto msg = Protocol::from_json<Protocol::JoinLobby>(line);
         handle_join(c, msg.code);
     } else {
-        send_line(c, Protocol::to_json(Protocol::ServerError{
-                         .error = "Expected CREATE_LOBBY or JOIN_LOBBY"}));
+        send_line(c, Protocol::to_json(Protocol::ServerError{ .error = "Expected CREATE_LOBBY or JOIN_LOBBY" }));
     }
 }
 
-void GameServer::handle_create(ClientPtr c, int boardSize) {
+void GameServer::handle_create(ClientPtr c, int boardSize, bool useIslands) {
     std::string code;
     do {
         code = make_code();
@@ -174,10 +174,11 @@ void GameServer::handle_create(ClientPtr c, int boardSize) {
     c->state = Client::State::InLobby;
     c->lobby_code = code;
     c->boardSize = boardSize;
+    c->useIslands = useIslands;
     m_registry[code] = c;
 
     send_line(c, Protocol::to_json(Protocol::LobbyCode{.code = code}));
-    LOG_SRV_INFO("[+] Lobby created: ", code, " (", boardSize, "x", boardSize, ")");
+    LOG_SRV_INFO("[+] Lobby created: ", code, " (", boardSize, "x", boardSize, ", islands: ", (useIslands ? "ON" : "OFF"), ")");
 
     c->lobby_timer = std::make_unique<asio::steady_timer>(m_ioc);
     c->lobby_timer->expires_after(std::chrono::seconds(m_lobby_ttl));
@@ -239,7 +240,7 @@ void GameServer::handle_lobby_message(ClientPtr c, const std::string &line) {
 }
 
 void GameServer::start_session(ClientPtr p0, ClientPtr p1) {
-    auto s = std::make_shared<Session>(m_ioc, p0->boardSize);
+    auto s = std::make_shared<Session>(m_ioc, p0->boardSize, p0->useIslands);
     s->id = m_next_session_id++;
     s->clients[0] = p0;
     s->clients[1] = p1;
@@ -317,7 +318,7 @@ void GameServer::handle_session_message(ClientPtr c, const std::string &line) {
             return;
         }
         if (s->game.isOver()) {
-            push_state(s);
+            push_state(s, true);
             s->over = true;
             for (int i = 0; i < 2; ++i) {
                 bool won = (i == idx);
@@ -357,6 +358,8 @@ void GameServer::handle_disconnect(ClientPtr c) {
                 int other = 1 - c->player_idx;
                 auto &o = s->clients[other];
                 if (o && o->state == Client::State::InSession) {
+                    // send the unmasked enemy state, since the other client disconnected
+                    send_line(o, Protocol::to_json(s->game.buildSnapshot(other, true)));
                     send_line(o, Protocol::to_json(Protocol::GameOver{
                                      .result = Protocol::UserState::Victory,
                                      .message = "Your opponent disconnected. You win by default."}));
@@ -428,11 +431,11 @@ void GameServer::close_client(ClientPtr c) {
     m_all_clients.erase(c);
 }
 
-void GameServer::push_state(SessionPtr s) {
+void GameServer::push_state(SessionPtr s, bool revealEnemy) {
     for (int i = 0; i < 2; ++i) {
         auto &c = s->clients[i];
         if (!c || c->state == Client::State::Closed)
             continue;
-        send_line(c, Protocol::to_json(s->game.buildSnapshot(i)));
+        send_line(c, Protocol::to_json(s->game.buildSnapshot(i, revealEnemy)));
     }
 }

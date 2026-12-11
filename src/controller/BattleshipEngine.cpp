@@ -4,14 +4,39 @@
 #include <random>
 #include <string>
 
-BattleshipEngine::BattleshipEngine(int boardSize) 
-            :m_boards{Board(boardSize), Board(boardSize)} {
+BattleshipEngine::BattleshipEngine(int boardSize, bool useIslands) 
+    : m_useIslands(useIslands), m_boards{Board(boardSize), Board(boardSize)} {
     startNewGame();
 }
 
 void BattleshipEngine::startNewGame() {
     m_boards[0].reset();
     m_boards[1].reset();
+    
+    const int n = boardSize();
+
+    // --- START ISLAND LOGIC ---
+    if (m_useIslands) {
+        bool validLayout = false;
+        Board tempBoard(n);
+        
+        // Generate islands (retry if the layout makes ship placement impossible)
+        while (!validLayout) {
+            m_islandMask = battleship::generateIslands(n, n, m_rng, 0.12, 5);
+            tempBoard.applyIslands(m_islandMask);
+            auto testPlacement = tempBoard.generateRandomFleet(m_rng);
+            validLayout = (testPlacement.size() == standardFleet.size());
+        }
+        
+        // Apply to both real boards
+        m_boards[0].applyIslands(m_islandMask);
+        m_boards[1].applyIslands(m_islandMask);
+    } else {
+        // No islands for bot matches
+        m_islandMask.clear();
+    }
+    // --- END ISLAND LOGIC ---
+    
     m_placement_done[0] = false;
     m_placement_done[1] = false;
 
@@ -150,7 +175,7 @@ std::string buildStatusMessage(const GameSnapshot &snap, int playerIdx) {
 }
 } // namespace
 
-Protocol::StateUpdate BattleshipEngine::buildPlayerSnapshot(int playerIdx) const {
+Protocol::StateUpdate BattleshipEngine::buildPlayerSnapshot(int playerIdx, bool revealEnemy) const {
     const Board &myBoard = getBoard(playerIdx);
     const Board &foeBoard = getBoard(1 - playerIdx);
 
@@ -188,6 +213,7 @@ Protocol::StateUpdate BattleshipEngine::buildPlayerSnapshot(int playerIdx) const
 
     const int n = boardSize();
     out.boardSize = n;
+    out.islandMask = m_islandMask;
 
     out.yourBoard.reserve(n * n);
     out.enemyBoard.reserve(n * n);
@@ -195,8 +221,7 @@ Protocol::StateUpdate BattleshipEngine::buildPlayerSnapshot(int playerIdx) const
         for (int x = 0; x < n; ++x) {
             out.yourBoard.push_back(static_cast<int>(myBoard.getCell(x, y)));
             CellState ec = foeBoard.getCell(x, y);
-            const bool gameOver = m_snapshot.state == MatchState::Victory || m_snapshot.state == MatchState::Defeat;
-            if (!gameOver && ec != CellState::Empty && ec != CellState::Hit && ec != CellState::Miss)
+            if (!revealEnemy && ec != CellState::Empty && ec != CellState::Hit && ec != CellState::Miss && ec != CellState::Island)
                 ec = CellState::Empty; // hide unshot ships
             out.enemyBoard.push_back(static_cast<int>(ec));
         }
@@ -328,7 +353,12 @@ int BattleshipEngine::fireTorpedo(int playerIdx, Coordinate target, Orientation 
 
         CellState enemy_cell = enemy.getCell(c.x, c.y);
         path.push_back(c);
-
+            
+        if (enemy_cell == CellState::Island) {
+            enemy.receiveAttack(c); // Destroy the island
+            break;                  // Torpedo stops here
+        }
+            
         // Skip cells that were already shot
         if (enemy_cell == CellState::Hit || enemy_cell == CellState::Miss)
             continue;
@@ -386,6 +416,11 @@ int BattleshipEngine::fireBombingRun(int playerIdx, Coordinate target, Orientati
         int cy = startY + (i * dy);
 
         if (cx >= 0 && cx < n && cy >= 0 && cy < n) {
+            if (enemy.getCell(cx, cy) == CellState::Island) {
+                enemy.receiveAttack({cx, cy}); // Destroy the island
+                continue;                      // Move to the next bomb
+            }
+            
             AttackResult res = enemy.receiveAttack({cx, cy});
             if (res == AttackResult::Sunk) {
                 result = AttackResult::Sunk;

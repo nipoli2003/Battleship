@@ -9,6 +9,7 @@
 #include "controller/BattleshipEngine.hpp"
 #include "model/Protocol.hpp"
 #include "model/Ship.hpp"
+#include "model/Board.hpp"
 
 /**
  * @brief Server-side game state for one match session.
@@ -22,7 +23,7 @@ class GameSession {
      * @brief Creates an empty game session.
      * @param boardSize Board size which is passed to the engine.
      */
-    explicit GameSession(int boardSize = Board::DEFAULT_SIZE) : m_engine(boardSize) {}
+    explicit GameSession(int boardSize = Board::DEFAULT_SIZE, bool useIslands = true) : m_engine(boardSize, useIslands) {}
 
     /**
      * @brief Submits a player’s fleet placement for the current match.
@@ -58,11 +59,12 @@ class GameSession {
     /**
      * @brief Builds the state snapshot visible to one player.
      * @param playerIdx Player whose perspective should be encoded.
+     * @param revealEnemy Do not mask the ships on the enemy board
      * @return Snapshot containing only that player's view of the match.
      *         enemyBoard masks present ships as Empty
      */
-    inline Protocol::StateUpdate buildSnapshot(int playerIdx) const {
-        return m_engine.buildPlayerSnapshot(playerIdx);
+    inline Protocol::StateUpdate buildSnapshot(int playerIdx, bool revealEnemy = false) const {
+        return m_engine.buildPlayerSnapshot(playerIdx, revealEnemy);
     }
 
     int useAbility(int playerIdx, Protocol::AbilityType ability, Coordinate target, Orientation orientation = Orientation::Horizontal);
