@@ -2,7 +2,7 @@
 #include "helpers/Log.hpp"
 
 LocalMatch::LocalMatch(int humanPlayerIdx, BotDifficulty difficulty, Ms botDelay, int boardSize)
-    : m_engine(boardSize), m_bot(boardSize), m_humanIdx(humanPlayerIdx), m_botIdx(1 - humanPlayerIdx), m_botDelay(botDelay) {
+    : m_engine(boardSize, false), m_bot(boardSize), m_humanIdx(humanPlayerIdx), m_botIdx(1 - humanPlayerIdx), m_botDelay(botDelay) {
     m_bot.setDifficulty(difficulty);
     m_engine.startNewGame();
 }

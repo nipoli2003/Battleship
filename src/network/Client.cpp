@@ -125,8 +125,8 @@ void NetworkClient::sendMsg(const std::string& line) {
     m_sock.write_n(line.c_str(), line.size());
 }
 
-void NetworkClient::createLobby(int boardSize) {
-    sendMsg(Protocol::to_json(Protocol::CreateLobby{.boardSize = boardSize}));
+void NetworkClient::createLobby(int boardSize, bool useIslands) {
+    sendMsg(Protocol::to_json(Protocol::CreateLobby{.boardSize = boardSize, .useIslands = useIslands}));
 }
 
 void NetworkClient::joinLobby(const std::string& code) {

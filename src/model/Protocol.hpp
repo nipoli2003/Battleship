@@ -64,6 +64,7 @@ inline MsgType peek_type(const std::string &json) {
 struct CreateLobby {
     MsgType type{CREATE_LOBBY}; ///< Message type identifier.
     int boardSize{10};          ///< Requested width/height of the boards.
+    bool useIslands{true};      ///< Boolean to select Islands generation
 };
 
 /**
@@ -170,6 +171,7 @@ struct StateUpdate {
     int turnNumber{};                 ///< Current turn counter.
     std::string statusMessage;        ///< Human-readable status for the UI.
     int boardSize{10};                ///< Width/height of both boards.
+    std::vector<int> islandMask;      ///< Mask of islands positions
     std::vector<int> yourBoard;       ///< Board state visible to the player.
     std::vector<int> enemyBoard;      ///< Opponent board state visible to the player.
     std::vector<int> ability_charges; ///< abilities left for the player

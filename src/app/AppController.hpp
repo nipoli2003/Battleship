@@ -52,8 +52,9 @@ class AppController {
      * @param ip Server address.
      * @param port Server port.
      * @param boardSize Size of the board server receives.
+     * @param useIslands Boolean to select Islands generation
      */
-    void connectAndCreate(const std::string& ip, int port, int boardSize);
+    void connectAndCreate(const std::string& ip, int port, int boardSize, bool useIslands);
 
     /**
      * @brief Connects to a server and joins an existing lobby.
@@ -146,15 +147,16 @@ class AppController {
      */
     void applyLocalSnapshot(const Protocol::StateUpdate& snap);
 
-    Mode m_mode{Mode::Online}; ///< Current execution mode.
-    std::unique_ptr<LocalMatch> m_localMatch; ///< Local match instance, if any.
+    Mode m_mode{Mode::Online};                          ///< Current execution mode.
+    std::unique_ptr<LocalMatch> m_localMatch;           ///< Local match instance, if any.
 
-    ClientState m_state; ///< Current UI and gameplay state.
-    std::unique_ptr<NetworkClient> m_net; ///< Active network client, if connected.
-    GraphicalView m_view; ///< Main graphical UI object.
+    ClientState m_state;                                ///< Current UI and gameplay state.
+    std::unique_ptr<NetworkClient> m_net;               ///< Active network client, if connected.
+    GraphicalView m_view;                               ///< Main graphical UI object.
     PendingAction m_pendingAction{PendingAction::None}; ///< Deferred action after connect.
-    std::string m_pendingCode; ///< Lobby code used by a queued join action.
-    int m_pendingBoardSize{Board::DEFAULT_SIZE}; ///< Board size used by a queued create action.
+    std::string m_pendingCode;                          ///< Lobby code used by a queued join action.
+    int m_pendingBoardSize{Board::DEFAULT_SIZE};        ///< Board size used by a queued create action.
+    bool m_pendingUseIslands{true};                     ///< Boolean to selects Islands generation
 };
 
 #endif

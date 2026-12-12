@@ -22,29 +22,30 @@
  */
 struct ClientState {
     // --- Scene / app ---
-    AppScene scene = AppScene::TitleScreen; ///< Current application scene.
-    bool shouldExit = false;                ///< Request to exit the app loop.
+    AppScene scene = AppScene::TitleScreen;                      ///< Current application scene.
+    bool shouldExit = false;                                     ///< Request to exit the app loop.
 
     // --- Lobby ---
     LobbySubState lobbySubState = LobbySubState::Setup; ///< Current lobby UI panel.
-    std::string lobbyCode; ///< Lobby code currently in use or generated.
-    std::string lobbyError; ///< Last lobby-related error reported by the server.
-    std::string localIPAddress; ///< Cached host IPv4 address shown in the lobby UI; only gets updated when a lobby view is shown
+    std::string lobbyCode;                              ///< Lobby code currently in use or generated.
+    std::string lobbyError;                             ///< Last lobby-related error reported by the server.
+    std::string localIPAddress;                         ///< Cached host IPv4 address shown in the lobby UI; only gets updated when a lobby view is shown
 
     // --- Game (server-authoritative) ---
     // yourBoard / enemyBoard are raw CellState values from StateUpdate.
     Protocol::UserState serverState = Protocol::UserState::None; ///< Current match phase.
-    std::string statusMessage; ///< Human-readable status text displayed to the user.
-    int boardSize = Board::DEFAULT_SIZE; ///< Width/height of both boards in the current match.
-    std::vector<int> yourBoard; ///< Board state visible to the local player.
-    std::vector<int> enemyBoard; ///< Opponent board state visible to the local player.
-    std::optional<Protocol::GameOver> gameOver; ///< Final match result, if the game is over.
+    std::string statusMessage;                                   ///< Human-readable status text displayed to the user.
+    int boardSize = Board::DEFAULT_SIZE;                         ///< Width/height of both boards in the current match.
+    std::vector<int> islandMask;                                 ///< Islands' position mask
+    std::vector<int> yourBoard;                                  ///< Board state visible to the local player.
+    std::vector<int> enemyBoard;                                 ///< Opponent board state visible to the local player.
+    std::optional<Protocol::GameOver> gameOver;                  ///< Final match result, if the game is over.
 
-    bool isBotMatch{false}; ///< true during a local match against the bot (abilities disabled)
+    bool isBotMatch{false};                                      ///< true during a local match against the bot (abilities disabled)
 
     // --- Settings ---
-    int musicVolume = 50; ///< Music volume on a 0-100 scale.
-    int sfxVolume = 50; ///< Sound effect volume on a 0-100 scale.
+    int musicVolume = 50;                                        ///< Music volume on a 0-100 scale.
+    int sfxVolume = 50;                                          ///< Sound effect volume on a 0-100 scale.
 
     std::vector<int> abilityCharges;
     int localPlayerIdx{-1};   // set when LobbyJoined arrives

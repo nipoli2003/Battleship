@@ -72,7 +72,7 @@ class NetworkClient {
      * @brief Requests creation of a new lobby on the server.
      * @param boardsize Width/height of the boards in the lobby.
      */
-    void createLobby(int boardSize);
+    void createLobby(int boardSize, bool useIslands);
 
     /**
      * @brief Joins an existing lobby using its access code.
