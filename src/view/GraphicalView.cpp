@@ -617,7 +617,7 @@ void GraphicalView::drawButton(Rectangle b, const char* text, bool hovered, Butt
 
     fillRounded(Rectangle{b.x, b.y + 4, b.width, b.height}, 10, Color{0, 0, 0, 100});
     fillRounded(r, 10, hovered ? hover : base);
-    fillRounded(Rectangle{r.x + 2, r.y - 4, r.width - 4, r.height * 0.045f}, 8, Fade(WHITE, hovered ? 0.10f : 0.045f));
+    // fillRounded(Rectangle{r.x + 2, r.y - 4, r.width - 4, r.height * 0.045f}, 8, Fade(WHITE, hovered ? 0.10f : 0.045f));
 
     Color edgeC = hovered ? mixColor(edge, WHITE, 0.045f) : (style == ButtonStyle::Secondary ? edge : Fade(edge, 0.8f));
     strokeRounded(r, 10, hovered ? 2.0f : 1.5f, edgeC);
