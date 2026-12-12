@@ -1511,7 +1511,7 @@ void GraphicalView::drawGrid(int startX, int startY, const std::vector<int>& cel
             DrawRectangleRec(cell, ((x + y) & 1) ? COL_WATER_A : COL_WATER_B);
         }
         
-        DrawRectangleLinesEx(cell, 1, Fade(COL_GRID, 0.55f));
+        DrawRectangleLinesEx(cell, 1, COL_GRID);
         
         if (!hideShips && isShip(v)) {
             Rectangle hull{cell.x + 3, cell.y + 3, cell.width - 6, cell.height - 6};
