@@ -525,16 +525,25 @@ namespace {
             }
         }
 
-        constexpr float DUCK_START_DELAY = 12.0f;  // seconds before the duck can appear at all
-        constexpr float DUCK_CYCLE_LENGTH = 64.0f; // full appear/disappear cycle length, in seconds
-        constexpr float DUCK_VISIBLE_FOR = 8.0f;   // how much of each cycle the duck is visible
-        constexpr float DUCK_CYCLE_OFFSET = 7.0f;  // shifts where in the cycle t=0 lands
-        constexpr float DUCK_SPEED = 28.0f;        // pixels per second
+        // Randomized once per run: first spawn delay, between 12 and 60 seconds.
+        // const float DUCK_START_DELAY = 0.0f;
+        static const float DUCK_START_DELAY = [] {
+            std::mt19937 rng{std::random_device{}()};
+            std::uniform_real_distribution<float> dist(12.0f, 60.0f);
+            return dist(rng);
+        }();
 
-        // rare rubber duck above the sea (8/64 = 12% of time)
-        if (t > DUCK_START_DELAY && std::fmod(t + DUCK_CYCLE_OFFSET, DUCK_CYCLE_LENGTH) < DUCK_VISIBLE_FOR) {
+        constexpr float DUCK_MARGIN = 60.0f;        // how far off-screen it starts/ends, like the ships' 350/1750
+        constexpr float DUCK_CROSS_TIME = 80.0f;    // seconds to sail from off-left to off-right
+        constexpr float DUCK_CYCLE_LENGTH = 800.0f; // full period; DUCK_CROSS_TIME / DUCK_CYCLE_LENGTH ~= visible fraction
+
+        // rare rubber duck sailing past, off-screen to off-screen, like the ships
+        const float duckLoopW = static_cast<float>(W) + 2.0f * DUCK_MARGIN;
+        float cycleT = std::fmod(t - DUCK_START_DELAY, DUCK_CYCLE_LENGTH);
+        if (t > DUCK_START_DELAY && cycleT < DUCK_CROSS_TIME) {
             const float bobDuck = std::sin(t * 2.0f) * 2.0f;
-            const float duckX = std::fmod((t - DUCK_START_DELAY) * DUCK_SPEED, static_cast<float>(W) + 80.0f) - 40.0f;
+            const float travel = cycleT / DUCK_CROSS_TIME; // 0..1 across the crossing
+            const float duckX = travel * duckLoopW - DUCK_MARGIN;
             const float duckY = seaY + 18.0f + bobDuck;
             DrawCircleV(Vector2{duckX, duckY}, 8.0f, Color{246, 205, 54, 255});
             DrawCircleV(Vector2{duckX + 7.0f, duckY - 5.0f}, 5.5f, Color{255, 220, 67, 255});
