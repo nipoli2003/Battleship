@@ -1165,7 +1165,7 @@ void GraphicalView::renderTitleScreen(const ClientState& /*state*/) {
     drawSettingsTriggerButton(40.0f, VIRTUAL_HEIGHT - 65.0f);
 
     drawT("F / F11  -  Fullscreen", 40, VIRTUAL_HEIGHT - 30, 16, COL_TEXT_DIM);
-    drawTR("Version 1.0", VIRTUAL_WIDTH - 40.0f, VIRTUAL_HEIGHT - 30, 16, COL_TEXT_DIM);
+    drawTR("Release 1.0", VIRTUAL_WIDTH - 40.0f, VIRTUAL_HEIGHT - 30, 16, COL_TEXT_DIM);
 
     bool keyPressed = (GetKeyPressed() > 0) && !IsKeyPressed(KEY_F) && !IsKeyPressed(KEY_F11);
     bool mouseClicked = IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && !cogHover;
