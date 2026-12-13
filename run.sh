@@ -21,7 +21,7 @@ fi
 
 # configure, build, and test
 cmake -B build
-cmake --build build -j"$(nproc)"
+cmake --build build
 ctest --test-dir build --output-on-failure
 
 # start server in background, ensure it stops when script exits
