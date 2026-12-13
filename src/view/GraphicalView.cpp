@@ -617,7 +617,7 @@ void GraphicalView::drawButton(Rectangle b, const char* text, bool hovered, Butt
 
     fillRounded(Rectangle{b.x, b.y + 4, b.width, b.height}, 10, Color{0, 0, 0, 100});
     fillRounded(r, 10, hovered ? hover : base);
-    fillRounded(Rectangle{r.x + 2, r.y - 4, r.width - 4, r.height * 0.045f}, 8, Fade(WHITE, hovered ? 0.10f : 0.045f));
+    // fillRounded(Rectangle{r.x + 2, r.y - 4, r.width - 4, r.height * 0.045f}, 8, Fade(WHITE, hovered ? 0.10f : 0.045f));
 
     Color edgeC = hovered ? mixColor(edge, WHITE, 0.045f) : (style == ButtonStyle::Secondary ? edge : Fade(edge, 0.8f));
     strokeRounded(r, 10, hovered ? 2.0f : 1.5f, edgeC);
@@ -1445,9 +1445,18 @@ void GraphicalView::renderPlacement(const ClientState& state) {
                         (m_placementOrientation == Orientation::Horizontal ? "Horizontal" : "Vertical");
         float w = textW(o.c_str(), 18) + 40.0f;
         Rectangle pill{cx - w / 2.0f, (float)(gy + gw + 30), w, 36};
-        fillRounded(pill, 18, Fade(COL_ACCENT, 0.12f));
-        strokeRounded(pill, 18, 1.5f, COL_ACCENT);
+        bool hovPill = inputOK && CheckCollisionPointRec(mouse, pill);
+
+        fillRounded(pill, 18, Fade(COL_ACCENT, hovPill ? 0.22f : 0.12f));
+        strokeRounded(pill, 18, hovPill ? 2.0f : 1.5f, COL_ACCENT);
         drawTC(o.c_str(), cx, pill.y + 8, 18, COL_TEXT);
+
+        if (hovPill && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+            playClick();
+            m_placementOrientation = (m_placementOrientation == Orientation::Horizontal)
+                                        ? Orientation::Vertical
+                                        : Orientation::Horizontal;
+        }
     }
 
     drawSettingsTriggerButton(40.0f, VIRTUAL_HEIGHT - 65.0f);
@@ -1502,7 +1511,7 @@ void GraphicalView::drawGrid(int startX, int startY, const std::vector<int>& cel
             DrawRectangleRec(cell, ((x + y) & 1) ? COL_WATER_A : COL_WATER_B);
         }
         
-        DrawRectangleLinesEx(cell, 1, Fade(COL_GRID, 0.55f));
+        DrawRectangleLinesEx(cell, 1, COL_GRID);
         
         if (!hideShips && isShip(v)) {
             Rectangle hull{cell.x + 3, cell.y + 3, cell.width - 6, cell.height - 6};
