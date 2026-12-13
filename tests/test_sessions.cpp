@@ -14,7 +14,7 @@ TEST(GameSessionTest, DefaultConstructsInPlacementPhase) {
 }
 
 TEST(GameSessionTest, PlaceShipsValidReturnsTrue) {
-    GameSession s(Board::DEFAULT_SIZE, /*useIslands=*/false);;
+    GameSession s(Board::DEFAULT_SIZE, /*useIslands=*/false);
     std::vector<Protocol::ShipPlacement> p{{4, 0, 0, 0}}; // destroyer (0,0)
     EXPECT_TRUE(s.placeShips(0, p));
 }
