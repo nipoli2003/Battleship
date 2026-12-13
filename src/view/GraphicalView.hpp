@@ -251,7 +251,7 @@ class GraphicalView : public IView {
 
     // --- Konami code easter egg (main thread only) ---
     std::vector<int> m_konamiProgress; ///< Keys matched so far against the Konami sequence.
-    int m_rainbowTurnNumber{-1};       ///< turnNumber for which the rainbow effect is active, -1 = inactive.
+    bool m_rainbowActive{false};       ///< turnNumber for which the rainbow effect is active, -1 = inactive.
 
     /**
     * @brief Feeds the current frame's key presses into the Konami-code detector.

@@ -24,7 +24,8 @@ enum class SoundEffect {
     ButtonClickBack,
     ButtonClickQuit,
     BombingRun,
-    Torpedo
+    Torpedo,
+    KonamiSuccess
 };
 
 /**

@@ -976,6 +976,8 @@ void GraphicalView::resetPlacementState(int boardSize, const std::vector<int>& i
     m_pendingPlacements.clear();
     m_placementOrientation = Orientation::Horizontal;
     m_placementSent = false;
+    m_rainbowActive = false;
+    m_konamiProgress.clear();
 }
 
 bool GraphicalView::abilityAvailable(const ClientState& state, Protocol::AbilityType t) const {
@@ -1016,7 +1018,8 @@ void GraphicalView::updateKonamiCode(const ClientState &state) {
                 m_konamiProgress.push_back(k);
                 AudioManager::instance().playSFX(SoundEffect::ButtonClick); // play hint for every correct turn
                 if (m_konamiProgress.size() == KONAMI_LENGTH) {
-                    m_rainbowTurnNumber = state.turnNumber; // lock to the current turn
+                    AudioManager::instance().playSFX(SoundEffect::KonamiSuccess); // sequence success
+                    m_rainbowActive = true;
                     m_konamiProgress.clear();
                 }
             } else {
@@ -1024,7 +1027,7 @@ void GraphicalView::updateKonamiCode(const ClientState &state) {
                 m_konamiProgress.clear();
                 if (k == KONAMI_SEQUENCE[0]) {
                     m_konamiProgress.push_back(k);
-                    AudioManager::instance().playSFX(SoundEffect::ButtonClick);
+                    AudioManager::instance().playSFX(SoundEffect::ButtonClickQuit);
                 }
             }
         }
@@ -1382,7 +1385,7 @@ void GraphicalView::drawLocalBoard(int startX, int startY, const Board& board) {
     for (int y = 0; y < n; ++y)
         for (int x = 0; x < n; ++x)
             cells[y * n + x] = static_cast<int>(board.getCell(x, y));
-    drawGrid(startX, startY, cells, n, false, false);
+    drawGrid(startX, startY, cells, n, false, false, m_rainbowActive);
 }
 
 void GraphicalView::renderPlacement(const ClientState& state) {
@@ -1648,8 +1651,7 @@ void GraphicalView::handleBoardClicks(int ex, int ey, int n, const std::vector<i
     }
 }
 
-void GraphicalView::renderBoards(const ClientState& state, int top, bool revealEnemy,
-                                 Color enemyTitleColor, int& homeX, int& enemyX) {
+void GraphicalView::renderBoards(const ClientState& state, int top, bool revealEnemy, Color enemyTitleColor, int& homeX, int& enemyX) {
     const int n = state.boardSize;
     const int gw = n * cellSize(n);
     homeX = VIRTUAL_WIDTH / 2 - gw - 50;
@@ -1657,8 +1659,7 @@ void GraphicalView::renderBoards(const ClientState& state, int top, bool revealE
 
     drawTC("YOUR FLEET", homeX + gw / 2.0f, top - 70, 22, COL_TEXT);
     drawTC(revealEnemy ? "ENEMY FLEET" : "ENEMY WATERS", enemyX + gw / 2.0f, top - 70, 22, enemyTitleColor);
-    const bool rainbow = (m_rainbowTurnNumber == state.turnNumber);
-    drawGrid(homeX, top, state.yourBoard, n, false, false, rainbow);
+    drawGrid(homeX, top, state.yourBoard, n, false, false, m_rainbowActive);
     drawGrid(enemyX, top, state.enemyBoard, n, !revealEnemy, !revealEnemy);
 }
 
