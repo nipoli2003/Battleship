@@ -295,7 +295,7 @@ void GameServer::handle_session_message(ClientPtr c, const std::string &line) {
         }
         LOG_SRV_GAME("[session] Player ", idx, " fired at (", msg.x, ", ", msg.y, ")");
         if (s->game.isOver()) {
-            push_state(s);
+            push_state(s, true);
             s->over = true;
             for (int i = 0; i < 2; ++i) {
                 bool won = (i == idx);
