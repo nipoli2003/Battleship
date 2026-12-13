@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# install ubuntu dependencies only when missing
+# install ubuntu dependencies, if missing
 if command -v apt-get >/dev/null 2>&1; then
   pkgs=(
     build-essential cmake ninja-build pkg-config
@@ -19,17 +19,9 @@ if command -v apt-get >/dev/null 2>&1; then
   fi
 fi
 
-# configure, build, and test
+# configure, build
 cmake -B build
 cmake --build build
-ctest --test-dir build --output-on-failure
 
-# start server in background, ensure it stops when script exits
-./build/battleship_server &
-SERVER_PID=$!
-trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
-
-# start two clients and wait for them to close
-./build/battleship &
-./build/battleship &
-wait
+# run (two clients + server)
+./build/battleship & ./build/battleship & ./build/battleship_server

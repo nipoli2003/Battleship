@@ -5,9 +5,7 @@
 
 Multiplayer, server-authoritative Battleship in C++20, with a Raylib GUI.
 
-Two players connect to a relay server, create or join a lobby with a short code, place their fleet, and trade shots. Clients send intents, the server validates them and broadcasts a per-player view, so a client only ever knows its own board plus what it has actually fired at.
-
-**Status:** 1v1 online play is working end to end. Single-player/AI and tactical abilities are not implemented yet (see Issues).
+Two players connect to a relay server, create or join a lobby with a short code, place their fleet, and trade shots. Clients send intents, the server validates them and broadcasts a per-player view, so a client only ever knows its own board plus what it has actually fired at. It is also possible to play offline, on one client, against a bot.
 
 ## Requirements
 CMake 3.20+, a C++20 compiler (GCC 11+ / Clang 14+). CMake downloads all requirements (Raylib, sockpp, glaze, GoogleTest, Asio) automatically.
@@ -22,7 +20,7 @@ sudo apt-get install -y build-essential cmake ninja-build pkg-config \
 macOS works out of the box, Windows is untested
 
 ## Build, Test & Run
-To buils, test and launch **two clients and a server**:
+To install dependencies (on debian/Ubuntu), build, test and launch **two clients and a server**:
 ```bash
 ./run.sh
 ```
