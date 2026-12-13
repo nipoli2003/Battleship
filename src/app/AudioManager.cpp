@@ -34,6 +34,9 @@ void AudioManager::init() {
     loadSoundSafe(SoundEffect::Sonar,           "assets/audio/sonar.wav");
     loadSoundSafe(SoundEffect::BombingRun,      "assets/audio/plane_flyby.wav");
 
+    // 2c. Easter Egg SFX
+    loadSoundSafe(SoundEffect::KonamiSuccess,   "assets/audio/sm64_1-up.wav");
+
     // 3. Load all background music tracks
     loadMusicSafe(MusicTrack::BG,               "assets/audio/waves.mp3");
     loadMusicSafe(MusicTrack::MainTheme,        "assets/audio/OpeningTitles.mp3");
