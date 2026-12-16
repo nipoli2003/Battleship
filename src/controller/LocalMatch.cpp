@@ -92,7 +92,7 @@ std::optional<Protocol::StateUpdate> LocalMatch::consumeUpdate() {
     if (!m_dirty)
         return std::nullopt;
     m_dirty = false;
-    return m_engine.buildPlayerSnapshot(m_humanIdx);
+    return m_engine.buildPlayerSnapshot(m_humanIdx, isOver());
 }
 
 void LocalMatch::addBotDelay() {
